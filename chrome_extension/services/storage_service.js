@@ -4,10 +4,13 @@
  * Raw email bodies are NEVER stored persistently.
  */
 
+import { normalizeDomain, normalizeDomainList } from './domain_utils.js';
+
 export const DEFAULT_SETTINGS = {
   backendUrl: 'http://127.0.0.1:5000',
   apiKey: '',
   protectionEnabled: true,
+  strictMode: false,
   urlScanningEnabled: true,
   emailScanningConsent: false, // Explicit opt-in required before inspecting Gmail text
   telemetryEnabled: true,
@@ -15,6 +18,8 @@ export const DEFAULT_SETTINGS = {
   theme: 'light', // Default theme: Light
   cacheTtlMinutes: 30,
 };
+
+export const DEFAULT_CUSTOM_BLOCKLIST = ['hitv.app', 'castleapp.com'];
 
 const MAX_HISTORY = 150;
 const MAX_ALERTS = 100;
@@ -135,6 +140,55 @@ export async function getTabStatus(tabId) {
   const res = await chrome.storage.local.get('tf_tab_status');
   const map = res.tf_tab_status || {};
   return map[String(tabId)] || null;
+}
+
+export async function getCustomBlocklist() {
+  const res = await chrome.storage.local.get('tf_custom_blocklist');
+  if (res.tf_custom_blocklist === undefined) {
+    const { domains } = normalizeDomainList(DEFAULT_CUSTOM_BLOCKLIST);
+    await chrome.storage.local.set({ tf_custom_blocklist: domains });
+    return domains;
+  }
+  const { domains } = normalizeDomainList(Array.isArray(res.tf_custom_blocklist) ? res.tf_custom_blocklist : []);
+  return domains;
+}
+
+export async function saveCustomBlocklist(entries) {
+  const { domains, invalid } = normalizeDomainList(entries);
+  await chrome.storage.local.set({ tf_custom_blocklist: domains });
+  return { domains, invalid };
+}
+
+export async function addCustomBlockedDomain(rawEntry) {
+  const domain = normalizeDomain(rawEntry);
+  if (!domain) {
+    return { ok: false, domain: null, error: 'Invalid domain or URL. Enter a domain such as hitv.app or castleapp.com.' };
+  }
+  const current = await getCustomBlocklist();
+  if (current.includes(domain)) {
+    return { ok: true, domain, alreadyPresent: true, blocklist: current };
+  }
+  const next = [...current, domain];
+  await chrome.storage.local.set({ tf_custom_blocklist: next });
+  return { ok: true, domain, alreadyPresent: false, blocklist: next };
+}
+
+export async function removeCustomBlockedDomain(rawEntry) {
+  const domain = normalizeDomain(rawEntry) || String(rawEntry || '').trim().toLowerCase();
+  const current = await getCustomBlocklist();
+  const next = current.filter((d) => d !== domain);
+  await chrome.storage.local.set({ tf_custom_blocklist: next });
+  return { ok: true, domain, removed: next.length !== current.length, blocklist: next };
+}
+
+export async function getDnrSyncStatus() {
+  const res = await chrome.storage.local.get('tf_dnr_sync_status');
+  return res.tf_dnr_sync_status || null;
+}
+
+export async function setDnrSyncStatus(statusObj) {
+  await chrome.storage.local.set({ tf_dnr_sync_status: statusObj });
+  return statusObj;
 }
 
 export async function clearAllExtensionData() {

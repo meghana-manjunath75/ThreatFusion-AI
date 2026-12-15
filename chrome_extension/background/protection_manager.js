@@ -1,14 +1,19 @@
 /**
- * Central protection coordinator: scans URLs/emails, updates tab badges,
- * installs DNR block rules for confirmed threats, and sends browser telemetry.
+ * Central protection coordinator: enforces custom blocklist rules, scans URLs/emails,
+ * updates tab badges, installs DNR block rules for confirmed threats, and sends telemetry.
  */
 
 import { sendBrowserTelemetry } from '../services/api_client.js';
+import {
+  assessMlBlockingDecision,
+  findMatchingBlockedDomain,
+} from '../services/domain_utils.js';
 import { analyzeEmailContent } from '../services/email_analyzer.js';
 import {
   appendBlockedEvent,
   appendEmailAlert,
   appendScanHistory,
+  getCustomBlocklist,
   getSettings,
   setTabStatus,
 } from '../services/storage_service.js';
@@ -18,10 +23,12 @@ import { installDynamicBlockRule } from './rule_manager.js';
 export function buildWarningPageUrl(url, scanResult) {
   const params = new URLSearchParams({
     url,
+    domain: scanResult.matchedDomain || '',
+    source: scanResult.source || 'ml_classifier',
     prediction: scanResult.prediction || 'PHISHING',
     risk_score: String(scanResult.risk_score ?? 0),
     model_version: scanResult.model_version || 'url_v2_lr',
-    reasons: JSON.stringify(scanResult.reasons || []),
+    reasons: JSON.stringify((scanResult.reasons || []).slice(0, 5)),
     timestamp: scanResult.timestamp || new Date().toISOString(),
   });
   return chrome.runtime.getURL(`warning/warning.html?${params.toString()}`);
@@ -49,8 +56,8 @@ export async function updateTabBadge(tabId, state) {
 
 export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanation = false, actionType = 'navigation' } = {}) {
   const settings = await getSettings();
-  if (!settings.protectionEnabled || !settings.urlScanningEnabled) {
-    const disabled = { status: 'DISABLED', url: rawUrl, prediction: 'NOT_SCANNED', reasons: ['URL protection is disabled in settings.'] };
+  if (!settings.protectionEnabled) {
+    const disabled = { status: 'DISABLED', url: rawUrl, prediction: 'NOT_SCANNED', reasons: ['Browser protection is disabled in settings.'] };
     if (tabId !== null) {
       await setTabStatus(tabId, disabled);
       await updateTabBadge(tabId, 'OFF');
@@ -67,11 +74,81 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
     return unsupported;
   }
 
+  // Authoritative local Custom Blocklist check (independent of backend / ML availability)
+  const blocklist = await getCustomBlocklist();
+  const matchedDomain = findMatchingBlockedDomain(rawUrl, blocklist);
+  if (matchedDomain) {
+    const nowIso = new Date().toISOString();
+    const record = {
+      status: 'BLOCKED_CUSTOM',
+      url: rawUrl,
+      prediction: 'BLOCKED',
+      risk_score: 100,
+      model_version: settings.strictMode ? 'custom_blocklist_strict_v1' : 'custom_blocklist_v1',
+      source: 'custom_blocklist',
+      matchedDomain,
+      reasons: [`Domain "${matchedDomain}" is explicitly listed in your Custom Blocklist.`],
+      timestamp: nowIso,
+    };
+
+    if (tabId !== null) {
+      await setTabStatus(tabId, record);
+      await updateTabBadge(tabId, 'THREAT');
+    }
+
+    await appendScanHistory({
+      module: 'url',
+      url: rawUrl,
+      prediction: record.prediction,
+      risk_score: record.risk_score,
+      model_version: record.model_version,
+      reasons: record.reasons,
+      timestamp: nowIso,
+    });
+
+    await appendBlockedEvent({
+      url: rawUrl,
+      prediction: record.prediction,
+      risk_score: record.risk_score,
+      model_version: record.model_version,
+      reasons: record.reasons,
+      timestamp: nowIso,
+    });
+
+    if (settings.telemetryEnabled) {
+      sendBrowserTelemetry({
+        url: rawUrl,
+        category: actionType,
+        action: 'blocked_custom_domain',
+        prediction: record.prediction,
+        risk_score: record.risk_score,
+        model_version: record.model_version,
+      }).catch(() => {});
+    }
+
+    return { ...record, isThreat: true, warningUrl: buildWarningPageUrl(rawUrl, record) };
+  }
+
+  if (!settings.urlScanningEnabled) {
+    const disabled = { status: 'DISABLED', url: rawUrl, prediction: 'NOT_SCANNED', reasons: ['Automatic URL scanning is disabled in settings.'] };
+    if (tabId !== null) {
+      await setTabStatus(tabId, disabled);
+      await updateTabBadge(tabId, 'OFF');
+    }
+    return disabled;
+  }
+
   try {
     const result = await analyzeUrlWithCache(rawUrl, { includeExplanation });
-    const isThreat = ['PHISHING', 'MALICIOUS', 'ATTACK'].includes(String(result.prediction).toUpperCase());
+    const mlDecision = assessMlBlockingDecision(result.url, result, settings);
+    const isThreat = mlDecision.shouldBlock;
     const nowIso = new Date().toISOString();
-    const record = { ...result, timestamp: nowIso };
+    const record = {
+      ...result,
+      source: 'ml_classifier',
+      mlFlagged: mlDecision.mlFlagged,
+      timestamp: nowIso,
+    };
 
     if (tabId !== null) {
       await setTabStatus(tabId, record);
@@ -102,7 +179,7 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
     }
 
     if (isThreat && settings.blockMaliciousLinks) {
-      await installDynamicBlockRule(result.url, record);
+      await installDynamicBlockRule(result.url, record).catch(() => {});
       await appendBlockedEvent({
         url: result.url,
         prediction: result.prediction,

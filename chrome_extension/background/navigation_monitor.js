@@ -1,7 +1,7 @@
 /**
  * WebNavigation listener for pre/post navigation inspection.
- * Note: MV3 webNavigation callbacks are asynchronous; confirmed malicious URLs
- * are redirected to warning.html and also persisted via dynamic DNR rules.
+ * Custom blocklist domains are primarily blocked synchronously by Chrome DNR rules,
+ * while webNavigation provides defense-in-depth tab evaluation and ML threat scanning.
  */
 
 import { getSettings } from '../services/storage_service.js';
@@ -14,14 +14,19 @@ export function initNavigationMonitor() {
     if (!isScannableUrl(details.url)) return;
 
     const settings = await getSettings();
-    if (!settings.protectionEnabled || !settings.urlScanningEnabled) return;
+    if (!settings.protectionEnabled) return;
 
     const res = await evaluateUrlForTab(details.url, details.tabId, {
       includeExplanation: true,
       actionType: 'navigation',
     });
 
-    if (res.isThreat && settings.blockMaliciousLinks && res.warningUrl) {
+    const shouldRedirect =
+      res.isThreat &&
+      res.warningUrl &&
+      (res.source === 'custom_blocklist' || settings.blockMaliciousLinks);
+
+    if (shouldRedirect) {
       try {
         await chrome.tabs.update(details.tabId, { url: res.warningUrl });
       } catch {

@@ -48,6 +48,7 @@
             <input id="apiKeyInput" type="password" class="input" placeholder="Leave blank if backend auth is disabled" />
           </label>
           <label class="check"><input id="chkProtection" type="checkbox" /> <span>Enable Browser Protection</span></label>
+          <label class="check"><input id="chkStrictMode" type="checkbox" /> <span>Enable Strict Mode (Block Subresources on Blocked Domains &amp; Stricter ML Threshold)</span></label>
           <label class="check"><input id="chkUrl" type="checkbox" /> <span>Enable Automatic URL Scanning</span></label>
           <label class="check"><input id="chkBlock" type="checkbox" /> <span>Block Confirmed Malicious Websites (DNR + Warning)</span></label>
           <label class="check"><input id="chkEmailConsent" type="checkbox" /> <span>Email Content Scanning Consent (Gmail Opt-In)</span></label>
@@ -55,7 +56,8 @@
         </div>
         <div class="btn-row">
           <button id="saveSettingsBtn" class="btn btn-primary">Save Settings</button>
-          <button id="clearRulesBtn" class="btn btn-ghost">Clear DNR Block Rules</button>
+          <button id="syncDnrBtn" class="btn btn-ghost">Sync &amp; Verify DNR</button>
+          <button id="clearRulesBtn" class="btn btn-ghost">Clear ML Threat Rules</button>
           <button id="clearDataBtn" class="btn btn-ghost">Clear Local Cache &amp; History</button>
         </div>
         <div id="settingsStatus" class="status-msg"></div>
@@ -63,14 +65,35 @@
 
       <section class="card">
         <div class="card-head">
+          <h2>Custom Domain Blocklist (Authoritative DNR)</h2>
+          <span id="dnrSyncBadge" class="badge badge-muted">DNR Sync: Pending</span>
+        </div>
+        <div class="privacy-note">
+          Domains listed here are normalized and enforced directly via Chrome <code>declarativeNetRequest</code> rules (offline-capable, independent of ML or backend status).
+        </div>
+        <div class="blocklist-form">
+          <input id="blocklistDomainInput" type="text" class="input mono" placeholder="Enter domain or URL (e.g. hitv.app, castleapp.com, netmirror.app)" />
+          <button id="addDomainBtn" class="btn btn-primary">Block Domain</button>
+        </div>
+        <div id="blocklistStatus" class="status-msg"></div>
+        <div class="table-wrap" style="margin-top: 10px;">
+          <table>
+            <thead><tr><th>Normalized Domain</th><th>DNR Filter</th><th>Rule ID(s)</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody id="blocklistTable"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div class="grid-2">
+      <section class="card">
+        <div class="card-head">
           <h2>Unified SOC Incident Summaries</h2>
           <span class="badge badge-info">GET /api/intelligence/incidents</span>
         </div>
         <div id="incidentsBox" class="scroll-list">Loading incidents from backend...</div>
       </section>
-    </div>
 
-    <div class="grid-2">
       <section class="card">
         <div class="card-head"><h2>Blocked Destinations</h2></div>
         <div class="table-wrap">
@@ -80,7 +103,9 @@
           </table>
         </div>
       </section>
+    </div>
 
+    <div class="grid-2">
       <section class="card">
         <div class="card-head"><h2>Email Threat Alerts (Metadata Only)</h2></div>
         <div class="table-wrap">
@@ -90,17 +115,17 @@
           </table>
         </div>
       </section>
-    </div>
 
-    <section class="card">
-      <div class="card-head"><h2>Recent Browser Scan History</h2></div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Module</th><th>Target</th><th>Prediction</th><th>Risk Score</th><th>Model</th><th>Time</th></tr></thead>
-          <tbody id="historyTable"></tbody>
-        </table>
-      </div>
-    </section>
+      <section class="card">
+        <div class="card-head"><h2>Recent Browser Scan History</h2></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Module</th><th>Target</th><th>Prediction</th><th>Risk Score</th><th>Model</th><th>Time</th></tr></thead>
+            <tbody id="historyTable"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
   </div>
   <script type="module" src="dashboard.js"></script>
 </body>

@@ -1,16 +1,27 @@
 import { getSettings } from '../services/storage_service.js';
 
 const params = new URLSearchParams(window.location.search);
-const blockedUrl = params.get('url') || 'Unknown URL';
-const prediction = params.get('prediction') || 'PHISHING';
+const blockedDomain = params.get('domain') || '';
+const blockedUrl = params.get('url') || (blockedDomain ? `https://${blockedDomain}/` : 'Unknown URL');
+const source = params.get('source') || 'ml_classifier';
+const prediction = params.get('prediction') || (source === 'custom_blocklist' ? 'BLOCKED' : 'PHISHING');
 const riskScore = params.get('risk_score') || '--';
-const modelVersion = params.get('model_version') || 'url_v2_lr';
+const modelVersion = params.get('model_version') || (source === 'custom_blocklist' ? 'custom_blocklist_v1' : 'url_v2_lr');
 const timestamp = params.get('timestamp') || new Date().toISOString();
 let reasons = [];
 try {
   reasons = JSON.parse(params.get('reasons') || '[]');
 } catch {
   reasons = [];
+}
+
+if (source === 'custom_blocklist') {
+  document.getElementById('headline').textContent = 'Custom Blocklist Domain Blocked';
+  document.getElementById('leadText').textContent =
+    `ThreatFusion AI blocked navigation to ${blockedDomain || blockedUrl} because it matches your Custom Domain Blocklist (enforced by Chrome DNR).`;
+} else {
+  document.getElementById('leadText').textContent =
+    'ThreatFusion AI intercepted navigation to this destination because the trained ML classifier flagged it as a potential phishing or malicious threat.';
 }
 
 document.getElementById('blockedUrl').textContent = blockedUrl;

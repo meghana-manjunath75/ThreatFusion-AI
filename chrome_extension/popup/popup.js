@@ -2,6 +2,7 @@ import { getBlockedEvents, getSettings, saveSettings } from '../services/storage
 
 const themeToggle = document.getElementById('themeToggle');
 const protectionToggle = document.getElementById('protectionToggle');
+const strictModeToggle = document.getElementById('strictModeToggle');
 const backendPill = document.getElementById('backendPill');
 const currentUrlEl = document.getElementById('currentUrl');
 const predictionEl = document.getElementById('predictionValue');
@@ -43,6 +44,9 @@ async function init() {
   const settings = await getSettings();
   applyTheme(settings.theme);
   protectionToggle.checked = Boolean(settings.protectionEnabled);
+  if (strictModeToggle) {
+    strictModeToggle.checked = Boolean(settings.strictMode);
+  }
 
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
   activeTab = tabs[0] || null;
@@ -84,7 +88,15 @@ themeToggle.addEventListener('click', async () => {
 
 protectionToggle.addEventListener('change', async () => {
   await saveSettings({ protectionEnabled: protectionToggle.checked });
+  chrome.runtime.sendMessage({ type: 'TF_SYNC_DNR_RULES', reason: 'popup_protection_toggle' });
 });
+
+if (strictModeToggle) {
+  strictModeToggle.addEventListener('change', async () => {
+    await saveSettings({ strictMode: strictModeToggle.checked });
+    chrome.runtime.sendMessage({ type: 'TF_SYNC_DNR_RULES', reason: 'popup_strict_toggle' });
+  });
+}
 
 rescanBtn.addEventListener('click', () => {
   if (!activeTab?.url) return;

@@ -12,15 +12,14 @@
     "storage",
     "tabs",
     "webNavigation",
-    "declarativeNetRequest"
+    "declarativeNetRequest",
+    "declarativeNetRequestFeedback"
   ],
   "host_permissions": [
     "http://127.0.0.1:5000/*",
     "http://localhost:5000/*",
-    "https://mail.google.com/*"
-  ],
-  "optional_host_permissions": [
-    "*://*/*"
+    "http://*/*",
+    "https://*/*"
   ],
   "background": {
     "service_worker": "background/service_worker.js",

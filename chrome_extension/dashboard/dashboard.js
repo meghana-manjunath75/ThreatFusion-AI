@@ -1,6 +1,7 @@
 import {
   clearAllExtensionData,
   getBlockedEvents,
+  getCustomBlocklist,
   getEmailAlerts,
   getScanHistory,
   getSettings,
@@ -14,11 +15,18 @@ const healthBadge = document.getElementById('healthBadge');
 const backendUrlInput = document.getElementById('backendUrlInput');
 const apiKeyInput = document.getElementById('apiKeyInput');
 const chkProtection = document.getElementById('chkProtection');
+const chkStrictMode = document.getElementById('chkStrictMode');
 const chkUrl = document.getElementById('chkUrl');
 const chkBlock = document.getElementById('chkBlock');
 const chkEmailConsent = document.getElementById('chkEmailConsent');
 const chkTelemetry = document.getElementById('chkTelemetry');
 const settingsStatus = document.getElementById('settingsStatus');
+
+const blocklistDomainInput = document.getElementById('blocklistDomainInput');
+const addDomainBtn = document.getElementById('addDomainBtn');
+const blocklistStatus = document.getElementById('blocklistStatus');
+const blocklistTable = document.getElementById('blocklistTable');
+const dnrSyncBadge = document.getElementById('dnrSyncBadge');
 
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
@@ -30,6 +38,109 @@ function addCell(tr, text, className = '') {
   td.textContent = text;
   if (className) td.className = className;
   tr.appendChild(td);
+  return td;
+}
+
+function setStatusMessage(el, text, isError = false) {
+  el.textContent = text;
+  el.classList.toggle('error', Boolean(isError));
+}
+
+function sendRuntimeMessage(payload) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage(payload, (resp) => {
+      if (chrome.runtime.lastError) {
+        resolve({ ok: false, error: chrome.runtime.lastError.message });
+      } else {
+        resolve(resp || { ok: false, error: 'No response from service worker' });
+      }
+    });
+  });
+}
+
+function renderBlocklist(blocklist, rules, syncStatus, protectionEnabled) {
+  const installedIds = new Set((rules || []).map((r) => r.id));
+  const domainRuleMap = syncStatus?.domainRuleMap || {};
+  const failedSet = new Set(syncStatus?.failedDomains || []);
+
+  if (!protectionEnabled) {
+    dnrSyncBadge.textContent = 'Protection Paused (0 Active)';
+    dnrSyncBadge.className = 'badge badge-muted';
+  } else if (syncStatus?.ok) {
+    dnrSyncBadge.textContent = `DNR Verified: ${syncStatus.customRuleCount} Custom Rule(s)`;
+    dnrSyncBadge.className = 'badge badge-safe';
+  } else if (syncStatus) {
+    dnrSyncBadge.textContent = `DNR Sync Error (${syncStatus.errors?.length || 1})`;
+    dnrSyncBadge.className = 'badge badge-danger';
+  } else {
+    dnrSyncBadge.textContent = 'DNR Sync: Pending';
+    dnrSyncBadge.className = 'badge badge-muted';
+  }
+
+  blocklistTable.innerHTML = '';
+  if (!blocklist || blocklist.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 5;
+    td.textContent = 'No custom blocked domains configured.';
+    td.style.color = 'var(--muted)';
+    tr.appendChild(td);
+    blocklistTable.appendChild(tr);
+    return;
+  }
+
+  for (const domain of blocklist) {
+    const tr = document.createElement('tr');
+    addCell(tr, domain, 'mono');
+    addCell(tr, `||${domain}^`, 'mono');
+
+    const mappedIds = domainRuleMap[domain] || [];
+    const activeIds = mappedIds.filter((id) => installedIds.has(id));
+    addCell(tr, activeIds.length > 0 ? activeIds.join(', ') : '--', 'mono');
+
+    let statusText = 'Pending';
+    let badgeClass = 'badge-muted';
+    if (!protectionEnabled) {
+      statusText = 'Paused';
+      badgeClass = 'badge-muted';
+    } else if (failedSet.has(domain) || activeIds.length === 0) {
+      statusText = 'Missing / Failed';
+      badgeClass = 'badge-danger';
+    } else {
+      statusText = syncStatus?.strictMode ? 'Active (Strict)' : 'Active in DNR';
+      badgeClass = 'badge-safe';
+    }
+
+    const statusTd = document.createElement('td');
+    const badge = document.createElement('span');
+    badge.className = `badge ${badgeClass}`;
+    badge.textContent = statusText;
+    statusTd.appendChild(badge);
+    tr.appendChild(statusTd);
+
+    const actionTd = document.createElement('td');
+    const removeBtn = document.createElement('button');
+    removeBtn.className = 'btn btn-ghost btn-sm';
+    removeBtn.textContent = 'Remove';
+    removeBtn.dataset.domain = domain;
+    removeBtn.addEventListener('click', async () => {
+      removeBtn.disabled = true;
+      const resp = await sendRuntimeMessage({ type: 'TF_REMOVE_BLOCKED_DOMAIN', domain });
+      if (resp.ok) {
+        setStatusMessage(
+          blocklistStatus,
+          `Removed "${domain}". Verified ${resp.data?.syncStatus?.customRuleCount ?? 0} custom DNR rule(s) active.`
+        );
+      } else {
+        setStatusMessage(blocklistStatus, resp.error || `Failed to remove "${domain}".`, true);
+      }
+      await loadAll();
+    });
+    actionTd.appendChild(removeBtn);
+    tr.appendChild(actionTd);
+
+    blocklistTable.appendChild(tr);
+  }
 }
 
 async function loadAll() {
@@ -39,24 +150,34 @@ async function loadAll() {
   backendUrlInput.value = settings.backendUrl;
   apiKeyInput.value = settings.apiKey || '';
   chkProtection.checked = Boolean(settings.protectionEnabled);
+  chkStrictMode.checked = Boolean(settings.strictMode);
   chkUrl.checked = Boolean(settings.urlScanningEnabled);
   chkBlock.checked = Boolean(settings.blockMaliciousLinks);
   chkEmailConsent.checked = Boolean(settings.emailScanningConsent);
   chkTelemetry.checked = Boolean(settings.telemetryEnabled);
 
-  const [history, blocked, emails] = await Promise.all([
+  const [history, blocked, emails, fallbackBlocklist] = await Promise.all([
     getScanHistory(),
     getBlockedEvents(),
     getEmailAlerts(),
+    getCustomBlocklist(),
   ]);
 
   document.getElementById('kpiScans').textContent = String(history.length);
   document.getElementById('kpiBlocked').textContent = String(blocked.length);
   document.getElementById('kpiEmail').textContent = String(emails.length);
 
-  chrome.runtime.sendMessage({ type: 'TF_GET_DNR_RULES' }, (resp) => {
-    document.getElementById('kpiDnr').textContent = resp?.ok ? String(resp.data.length) : '0';
-  });
+  const blocklistResp = await sendRuntimeMessage({ type: 'TF_GET_BLOCKLIST' });
+  if (blocklistResp.ok) {
+    const { blocklist, rules, syncStatus } = blocklistResp.data;
+    document.getElementById('kpiDnr').textContent = String(rules?.length || 0);
+    renderBlocklist(blocklist, rules, syncStatus, Boolean(settings.protectionEnabled));
+  } else {
+    const dnrResp = await sendRuntimeMessage({ type: 'TF_GET_DNR_RULES' });
+    const rules = dnrResp.ok ? dnrResp.data : [];
+    document.getElementById('kpiDnr').textContent = String(rules.length);
+    renderBlocklist(fallbackBlocklist, rules, dnrResp.syncStatus || null, Boolean(settings.protectionEnabled));
+  }
 
   chrome.runtime.sendMessage({ type: 'TF_GET_HEALTH' }, (resp) => {
     if (chrome.runtime.lastError || !resp?.ok) {
@@ -134,6 +255,40 @@ async function loadAll() {
   });
 }
 
+async function handleAddDomain() {
+  const raw = blocklistDomainInput.value.trim();
+  if (!raw) {
+    setStatusMessage(blocklistStatus, 'Please enter a domain name (e.g., hitv.app).', true);
+    return;
+  }
+  addDomainBtn.disabled = true;
+  const resp = await sendRuntimeMessage({ type: 'TF_ADD_BLOCKED_DOMAIN', domain: raw });
+  addDomainBtn.disabled = false;
+
+  if (!resp.ok) {
+    setStatusMessage(blocklistStatus, resp.error || 'Failed to add domain to DNR blocklist.', true);
+    await loadAll();
+    return;
+  }
+
+  blocklistDomainInput.value = '';
+  const { domain, alreadyPresent, syncStatus } = resp.data;
+  const verb = alreadyPresent ? 'already in' : 'added to';
+  setStatusMessage(
+    blocklistStatus,
+    `Domain "${domain}" ${verb} blocklist. Verified ${syncStatus.customRuleCount} active custom DNR rule(s).`
+  );
+  await loadAll();
+}
+
+addDomainBtn.addEventListener('click', handleAddDomain);
+blocklistDomainInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    handleAddDomain();
+  }
+});
+
 themeBtn.addEventListener('click', async () => {
   const cur = document.documentElement.getAttribute('data-theme');
   const next = cur === 'dark' ? 'light' : 'dark';
@@ -148,27 +303,56 @@ document.getElementById('saveSettingsBtn').addEventListener('click', async () =>
     backendUrl: backendUrlInput.value.trim() || 'http://127.0.0.1:5000',
     apiKey: apiKeyInput.value.trim(),
     protectionEnabled: chkProtection.checked,
+    strictMode: chkStrictMode.checked,
     urlScanningEnabled: chkUrl.checked,
     blockMaliciousLinks: chkBlock.checked,
     emailScanningConsent: chkEmailConsent.checked,
     telemetryEnabled: chkTelemetry.checked,
   });
-  settingsStatus.textContent = 'Settings saved successfully.';
-  setTimeout(() => { settingsStatus.textContent = ''; }, 3000);
-  loadAll();
+  const syncResp = await sendRuntimeMessage({ type: 'TF_SYNC_DNR_RULES', reason: 'save_settings' });
+  if (syncResp.ok) {
+    const s = syncResp.data.syncStatus;
+    setStatusMessage(
+      settingsStatus,
+      `Settings saved. DNR reconciled (${s.totalRuleCount} total active rule(s): ${s.customRuleCount} custom, ${s.mlRuleCount} ML).`
+    );
+  } else {
+    setStatusMessage(settingsStatus, `Settings saved, but DNR sync reported error: ${syncResp.error}`, true);
+  }
+  setTimeout(() => { setStatusMessage(settingsStatus, ''); }, 5000);
+  await loadAll();
 });
 
-document.getElementById('clearRulesBtn').addEventListener('click', () => {
-  chrome.runtime.sendMessage({ type: 'TF_CLEAR_DNR_RULES' }, (resp) => {
-    settingsStatus.textContent = resp?.ok ? `Cleared ${resp.data.cleared} dynamic DNR block rule(s).` : 'Failed to clear rules.';
-    loadAll();
-  });
+document.getElementById('syncDnrBtn').addEventListener('click', async () => {
+  const syncResp = await sendRuntimeMessage({ type: 'TF_SYNC_DNR_RULES', reason: 'dashboard_verify' });
+  if (syncResp.ok) {
+    const s = syncResp.data.syncStatus;
+    setStatusMessage(
+      settingsStatus,
+      `DNR verified: ${s.customRuleCount} custom rule(s), ${s.mlRuleCount} ML rule(s), ${s.totalRuleCount} total.`
+    );
+  } else {
+    setStatusMessage(settingsStatus, `DNR verification failed: ${syncResp.error}`, true);
+  }
+  await loadAll();
+});
+
+document.getElementById('clearRulesBtn').addEventListener('click', async () => {
+  const resp = await sendRuntimeMessage({ type: 'TF_CLEAR_DNR_RULES' });
+  if (resp.ok) {
+    const cleared = resp.data?.cleared ?? 0;
+    const kept = resp.data?.syncStatus?.customRuleCount ?? 0;
+    setStatusMessage(settingsStatus, `Cleared ${cleared} ML threat rule(s). Preserved ${kept} custom blocklist rule(s).`);
+  } else {
+    setStatusMessage(settingsStatus, 'Failed to clear ML threat rules.', true);
+  }
+  await loadAll();
 });
 
 document.getElementById('clearDataBtn').addEventListener('click', async () => {
   await clearAllExtensionData();
-  settingsStatus.textContent = 'Cleared local URL cache and extension history.';
-  loadAll();
+  setStatusMessage(settingsStatus, 'Cleared local URL cache and extension history (custom blocklist preserved).');
+  await loadAll();
 });
 
 loadAll();
