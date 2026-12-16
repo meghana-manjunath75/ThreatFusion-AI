@@ -21,18 +21,26 @@ async function requestJson(path, options = {}) {
     headers['X-API-Key'] = settings.apiKey.trim();
   }
 
+  const targetUrl = `${baseUrl}${path}`;
+  const method = options.method || 'GET';
+
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), options.timeoutMs || 8000);
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs || 12000);
   try {
-    const resp = await fetch(`${baseUrl}${path}`, {
-      method: options.method || 'GET',
+    const resp = await fetch(targetUrl, {
+      method,
       headers,
       body: options.body ? JSON.stringify(options.body) : undefined,
       signal: controller.signal,
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      throw new Error(data.error || `Backend returned HTTP ${resp.status}`);
+      const baseMsg = data.error || `Backend returned HTTP ${resp.status}`;
+      const err = new Error(`${baseMsg} (${method} ${targetUrl})`);
+      err.status = resp.status;
+      err.endpoint = targetUrl;
+      err.method = method;
+      throw err;
     }
     return data;
   } finally {
@@ -49,6 +57,7 @@ export async function scanUrlBackend(url) {
   const data = await requestJson('/api/url/scan', {
     method: 'POST',
     body: { url },
+    timeoutMs: 15000,
   });
   console.log('[RESCAN] Backend response received', { endpoint: '/api/url/scan', status: 200, prediction: data?.prediction, risk_score: data?.risk_score });
   return data;

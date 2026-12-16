@@ -492,5 +492,6 @@ export function validateBackendUrl(rawUrl) {
       error: 'Remote backend URLs must use HTTPS (HTTP is permitted only for localhost/127.0.0.1).',
     };
   }
-  return { ok: true, url: parsed.toString().replace(/\/+$/, ''), error: null };
+  const normalizedBase = parsed.toString().replace(/\/+$/, '').replace(/\/api$/i, '');
+  return { ok: true, url: normalizedBase, error: null };
 }

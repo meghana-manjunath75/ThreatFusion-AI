@@ -243,3 +243,44 @@ test('forceRescan is allowed for trusted popup/extension pages and stripped for 
   assert.equal(contentMsg.ok, true);
   assert.equal(contentMsg.sanitized.forceRescan, false);
 });
+
+test('validateBackendUrl strips trailing /api and api_client surfaces endpoint details on HTTP 404', async () => {
+  assert.equal(validateBackendUrl('http://127.0.0.1:5000/api').url, 'http://127.0.0.1:5000');
+  assert.equal(validateBackendUrl('http://127.0.0.1:5000/api/').url, 'http://127.0.0.1:5000');
+
+  const origFetch = globalThis.fetch;
+  const origChrome = globalThis.chrome;
+  let calledUrl = null;
+
+  globalThis.chrome = {
+    storage: {
+      local: {
+        async get() {
+          return { tf_settings: { backendUrl: 'http://127.0.0.1:5000/api' } };
+        },
+      },
+    },
+  };
+  globalThis.fetch = async (url) => {
+    calledUrl = url;
+    return {
+      ok: false,
+      status: 404,
+      async json() {
+        return {};
+      },
+    };
+  };
+
+  try {
+    const { scanUrlBackend } = await import('../services/api_client.js');
+    await assert.rejects(
+      () => scanUrlBackend('https://hitv.com/'),
+      (err) => err.status === 404 && /POST http:\/\/127\.0\.0\.1:5000\/api\/url\/scan/.test(err.message)
+    );
+    assert.equal(calledUrl, 'http://127.0.0.1:5000/api/url/scan');
+  } finally {
+    globalThis.fetch = origFetch;
+    globalThis.chrome = origChrome;
+  }
+});

@@ -192,13 +192,19 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
 
     return { ...record, isThreat, warningUrl: isThreat ? buildWarningPageUrl(result.url, record) : null };
   } catch (err) {
+    const diagnosticHint =
+      err?.status === 404
+        ? 'Verify Backend API URL in Dashboard Settings points to the root origin (e.g. http://127.0.0.1:5000) without /api.'
+        : 'Confirm the ThreatFusion Flask backend is running, then click Rescan Current Site to retry.';
     const unavailable = {
       status: 'UNAVAILABLE',
       url: rawUrl,
-      prediction: 'NOT_SCANNED',
+      prediction: 'SCAN FAILED',
       risk_score: null,
-      reasons: [`Protection unavailable: ${err.message}`],
-      error: err.message,
+      httpStatus: err?.status || null,
+      endpoint: err?.endpoint || null,
+      reasons: [err?.message || 'URL scan request failed.', diagnosticHint],
+      error: err?.message || 'URL scan request failed.',
       timestamp: new Date().toISOString(),
     };
     if (tabId !== null) {

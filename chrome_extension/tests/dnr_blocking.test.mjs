@@ -106,6 +106,7 @@ test('domain matching handles exact, subdomain, HTTP/HTTPS, query params, and re
   assert.equal(findMatchingBlockedDomain('http://hitv.app/live?id=2', blocklist), 'hitv.app');
   assert.equal(findMatchingBlockedDomain('https://sub.castleapp.com/apk?v=9', blocklist), 'castleapp.com');
   assert.equal(findMatchingBlockedDomain('https://www.google.com/search?q=hitv.app', blocklist), null);
+  assert.equal(findMatchingBlockedDomain('https://hitv.com/', blocklist), null);
   assert.equal(findMatchingBlockedDomain('https://nothitv.app/', blocklist), null);
   assert.equal(findMatchingBlockedDomain('https://hitv.app.attacker.com/', blocklist), null);
 });

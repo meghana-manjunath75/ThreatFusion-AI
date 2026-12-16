@@ -70,14 +70,27 @@ function applyTheme(theme) {
 function renderTabPrediction(data) {
   if (!data) {
     predictionEl.textContent = 'NOT SCANNED';
+    predictionEl.style.color = 'var(--warn)';
     riskEl.textContent = '--';
     reasonsBox.textContent = 'Click Rescan Current Site to analyze this URL.';
     return;
   }
+
+  const isUnavailable = data.status === 'UNAVAILABLE' || data.prediction === 'SCAN FAILED';
+  if (isUnavailable) {
+    predictionEl.textContent = 'SCAN FAILED';
+    predictionEl.style.color = 'var(--danger)';
+    riskEl.textContent = '--';
+    const detail = data.error || (Array.isArray(data.reasons) && data.reasons[0]) || 'Unable to scan URL.';
+    const hint = Array.isArray(data.reasons) && data.reasons[1] ? data.reasons[1] : 'Check backend status and click Rescan Current Site to retry.';
+    reasonsBox.textContent = `${detail} — ${hint}`;
+    return;
+  }
+
   predictionEl.textContent = data.prediction || 'NOT SCANNED';
   riskEl.textContent = data.risk_score !== null && data.risk_score !== undefined ? `${Number(data.risk_score).toFixed(1)}/100` : '--';
 
-  const isThreat = ['PHISHING', 'MALICIOUS', 'ATTACK'].includes(String(data.prediction).toUpperCase());
+  const isThreat = ['PHISHING', 'MALICIOUS', 'ATTACK', 'BLOCKED'].includes(String(data.prediction).toUpperCase());
   predictionEl.style.color = isThreat
     ? 'var(--danger)'
     : data.prediction === 'BENIGN'
@@ -185,7 +198,7 @@ rescanBtn.addEventListener('click', async () => {
       includeExplanation: true,
       forceRescan: true,
       actionType: 'popup_rescan',
-    }, 15000);
+    }, 18000);
 
     console.log('[RESCAN] Backend response received', resp);
     if (resp?.ok && resp.data) {
@@ -197,18 +210,22 @@ rescanBtn.addEventListener('click', async () => {
       });
     } else {
       const errData = {
-        prediction: 'NOT_SCANNED',
+        status: 'UNAVAILABLE',
+        prediction: 'SCAN FAILED',
         risk_score: null,
-        reasons: [resp?.error || 'Backend unavailable or scan failed.'],
+        error: resp?.error || 'Backend unavailable or scan failed.',
+        reasons: [resp?.error || 'Backend unavailable or scan failed.', 'Click Rescan Current Site to retry.'],
       };
       renderTabPrediction(errData);
       console.log('[RESCAN] Classification rendered', errData);
     }
   } catch (err) {
     const errData = {
-      prediction: 'NOT_SCANNED',
+      status: 'UNAVAILABLE',
+      prediction: 'SCAN FAILED',
       risk_score: null,
-      reasons: [err?.message || 'URL scan request failed.'],
+      error: err?.message || 'URL scan request failed.',
+      reasons: [err?.message || 'URL scan request failed.', 'Click Rescan Current Site to retry.'],
     };
     renderTabPrediction(errData);
     console.log('[RESCAN] Classification rendered', errData);
