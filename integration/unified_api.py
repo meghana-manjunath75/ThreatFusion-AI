@@ -26,6 +26,7 @@ from integration.security import register_security_controls
 from integration.storage.db import init_db, save_tested_sample
 from integration.threat_intelligence.auto_scanner import auto_bp, register_predictors
 from integration.threat_intelligence.incident_manager import intel_bp, process_scan_for_intelligence
+from integration.url_verification import register_url_verifier_predictor, verify_bp
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _MODULE_ARTIFACTS: Dict[str, Dict[str, Any]] = {}
@@ -128,12 +129,14 @@ def create_unified_app() -> Flask:
 
     register_artifact_getters({k: (lambda key=k: _MODULE_ARTIFACTS[key]) for k in _MODULE_ARTIFACTS})
     register_predictors(_MODULE_PREDICTORS)
+    register_url_verifier_predictor(_MODULE_PREDICTORS.get("url"))
     app.register_blueprint(intel_bp)
     app.register_blueprint(auto_bp)
     app.register_blueprint(explain_bp)
     app.register_blueprint(copilot_bp)
     app.register_blueprint(monitoring_bp)
     app.register_blueprint(extension_bp)
+    app.register_blueprint(verify_bp)
     init_socketio(app)
 
     app.config["THREATFUSION_MODULE_STATUS"] = module_status
@@ -152,6 +155,7 @@ def create_unified_app() -> Flask:
                     "email_scan": "POST /api/email/scan",
                     "url_health": "GET /api/url/health",
                     "url_scan": "POST /api/url/scan",
+                    "url_verify": "POST /api/url/verify",
                     "network_health": "GET /api/network/health",
                     "network_scan": "POST /api/network/scan",
                 },

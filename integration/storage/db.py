@@ -19,7 +19,7 @@ def get_db_path() -> Path:
 
 
 def get_connection() -> sqlite3.Connection:
-    conn = sqlite3.connect(str(get_db_path()), check_same_thread=False)
+    conn = sqlite3.connect(str(get_db_path()), timeout=15.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
 

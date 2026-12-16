@@ -83,6 +83,8 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
       status: 'BLOCKED_CUSTOM',
       url: rawUrl,
       prediction: 'BLOCKED',
+      classification: 'MALICIOUS',
+      blockSource: 'USER_CONFIGURED_BLOCKLIST',
       risk_score: 100,
       model_version: settings.strictMode ? 'custom_blocklist_strict_v1' : 'custom_blocklist_v1',
       source: 'custom_blocklist',
@@ -146,6 +148,8 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
     const record = {
       ...result,
       source: 'ml_classifier',
+      classification: mlDecision.classification || result.classification || 'SAFE',
+      shouldWarn: Boolean(mlDecision.shouldWarn),
       mlFlagged: mlDecision.mlFlagged,
       timestamp: nowIso,
     };
@@ -192,15 +196,20 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
 
     return { ...record, isThreat, warningUrl: isThreat ? buildWarningPageUrl(result.url, record) : null };
   } catch (err) {
-    const diagnosticHint =
-      err?.status === 404
-        ? 'Verify Backend API URL in Dashboard Settings points to the root origin (e.g. http://127.0.0.1:5000) without /api.'
-        : 'Confirm the ThreatFusion Flask backend is running, then click Rescan Current Site to retry.';
+    let diagnosticHint = 'Confirm the ThreatFusion Flask backend is running, then click Rescan Current Site to retry.';
+    if (err?.status === 404 || err?.code === 'HTTP_404') {
+      diagnosticHint = 'Verify Backend API URL in Dashboard Settings points to the root origin (e.g. http://127.0.0.1:5000) without /api.';
+    } else if (err?.code === 'TIMEOUT') {
+      diagnosticHint = 'The backend took too long to classify this URL. Click Rescan Current Site to retry.';
+    } else if (err?.code === 'OFFLINE') {
+      diagnosticHint = 'Start the ThreatFusion backend server (python app.py) and verify the configured URL.';
+    }
     const unavailable = {
       status: 'UNAVAILABLE',
       url: rawUrl,
       prediction: 'SCAN FAILED',
       risk_score: null,
+      errorCode: err?.code || null,
       httpStatus: err?.status || null,
       endpoint: err?.endpoint || null,
       reasons: [err?.message || 'URL scan request failed.', diagnosticHint],

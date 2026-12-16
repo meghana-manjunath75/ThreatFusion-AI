@@ -24,8 +24,9 @@ async function requestJson(path, options = {}) {
   const targetUrl = `${baseUrl}${path}`;
   const method = options.method || 'GET';
 
+  const timeoutMs = options.timeoutMs || 12000;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), options.timeoutMs || 12000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const resp = await fetch(targetUrl, {
       method,
@@ -38,11 +39,28 @@ async function requestJson(path, options = {}) {
       const baseMsg = data.error || `Backend returned HTTP ${resp.status}`;
       const err = new Error(`${baseMsg} (${method} ${targetUrl})`);
       err.status = resp.status;
+      err.code = resp.status === 404 ? 'HTTP_404' : `HTTP_${resp.status}`;
       err.endpoint = targetUrl;
       err.method = method;
       throw err;
     }
     return data;
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      const timeoutErr = new Error(`Backend request timed out after ${timeoutMs}ms (${method} ${targetUrl})`);
+      timeoutErr.code = 'TIMEOUT';
+      timeoutErr.endpoint = targetUrl;
+      timeoutErr.method = method;
+      throw timeoutErr;
+    }
+    if (!err?.status && (err?.name === 'TypeError' || /fetch|network/i.test(err?.message || ''))) {
+      const offlineErr = new Error(`Backend server unreachable at ${baseUrl} (${method} ${targetUrl})`);
+      offlineErr.code = 'OFFLINE';
+      offlineErr.endpoint = targetUrl;
+      offlineErr.method = method;
+      throw offlineErr;
+    }
+    throw err;
   } finally {
     clearTimeout(timeout);
   }

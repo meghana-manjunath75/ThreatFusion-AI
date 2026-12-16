@@ -98,7 +98,8 @@ function renderTabPrediction(data) {
     : 'var(--warn)';
 
   const reasons = Array.isArray(data.reasons) ? data.reasons : [];
-  reasonsBox.textContent = reasons.length > 0 ? reasons.slice(0, 2).join(' · ') : 'No suspicious indicators detected.';
+  const baseText = reasons.length > 0 ? reasons.slice(0, 2).join(' · ') : 'No suspicious indicators detected.';
+  reasonsBox.textContent = data.classification ? `[${data.classification}] ${baseText}` : baseText;
 }
 
 async function init() {

@@ -390,15 +390,42 @@ function extractPrimaryDomainLabel(hostname) {
 export function assessMlBlockingDecision(rawUrl, scanResult, settings = {}) {
   const prediction = String(scanResult?.prediction || '').toUpperCase();
   const mlFlagged = ['PHISHING', 'MALICIOUS', 'ATTACK'].includes(prediction);
+  const riskScore = Number(scanResult?.risk_score ?? 0);
+  const confidence = Number(scanResult?.confidence ?? 0);
+  const strictMode = Boolean(settings.strictMode);
+  const isHttpsUrl = String(rawUrl || '').toLowerCase().startsWith('https://');
+
   if (!mlFlagged) {
-    return { shouldBlock: false, mlFlagged: false, indicatorCount: 0, strongIndicator: false };
+    let classification = 'SAFE';
+    let shouldWarn = false;
+    if (riskScore >= 45 || (!isHttpsUrl && riskScore >= 30)) {
+      classification = 'UNVERIFIED';
+      shouldWarn = strictMode;
+    } else if (isHttpsUrl && riskScore <= 20 && confidence >= 0.8) {
+      classification = 'TRUSTED';
+    }
+    return {
+      shouldBlock: false,
+      shouldWarn,
+      classification,
+      mlFlagged: false,
+      indicatorCount: 0,
+      strongIndicator: false,
+    };
   }
 
   let parsed;
   try {
     parsed = new URL(rawUrl);
   } catch {
-    return { shouldBlock: false, mlFlagged: true, indicatorCount: 0, strongIndicator: false };
+    return {
+      shouldBlock: false,
+      shouldWarn: true,
+      classification: 'SUSPICIOUS',
+      mlFlagged: true,
+      indicatorCount: 0,
+      strongIndicator: false,
+    };
   }
 
   const lowerUrl = rawUrl.toLowerCase();
@@ -451,15 +478,14 @@ export function assessMlBlockingDecision(rawUrl, scanResult, settings = {}) {
     (hasSuspiciousTld && keywordHits >= 1) ||
     (hasExternalBrandImpersonation && keywordHits >= 1);
 
-  const riskScore = Number(scanResult?.risk_score ?? 0);
-  const strictMode = Boolean(settings.strictMode);
-
   const shouldBlock = strictMode
     ? (strongIndicator && riskScore >= 50) || (indicatorCount >= 2 && riskScore >= 50)
     : (strongIndicator && riskScore >= 70) || (indicatorCount >= 2 && riskScore >= 65);
 
   return {
     shouldBlock,
+    shouldWarn: !shouldBlock,
+    classification: shouldBlock ? 'MALICIOUS' : 'SUSPICIOUS',
     mlFlagged: true,
     indicatorCount,
     strongIndicator,

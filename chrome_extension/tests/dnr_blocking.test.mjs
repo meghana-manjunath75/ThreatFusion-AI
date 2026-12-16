@@ -303,3 +303,42 @@ test('analyzeUrlWithCache bypasses tf_url_cache and hits /api/url/scan when forc
     globalThis.fetch = origFetch;
   }
 });
+
+test('assessMlBlockingDecision preserves six-state classification and strict mode warning rules', () => {
+  const strict = { strictMode: true };
+
+  const trusted = assessMlBlockingDecision(
+    'https://github.com/',
+    { prediction: 'BENIGN', risk_score: 12.0, confidence: 0.88 },
+    strict
+  );
+  assert.equal(trusted.classification, 'TRUSTED');
+  assert.equal(trusted.shouldBlock, false);
+  assert.equal(trusted.shouldWarn, false);
+
+  const unverifiedHttp = assessMlBlockingDecision(
+    'http://unknown-portal.example/portal',
+    { prediction: 'BENIGN', risk_score: 36.0, confidence: 0.64 },
+    strict
+  );
+  assert.equal(unverifiedHttp.classification, 'UNVERIFIED');
+  assert.equal(unverifiedHttp.shouldBlock, false);
+  assert.equal(unverifiedHttp.shouldWarn, true);
+
+  const suspiciousMl = assessMlBlockingDecision(
+    'https://borderline-site.example/info',
+    { prediction: 'PHISHING', risk_score: 52.0, confidence: 0.52 },
+    strict
+  );
+  assert.equal(suspiciousMl.classification, 'SUSPICIOUS');
+  assert.equal(suspiciousMl.shouldBlock, false);
+  assert.equal(suspiciousMl.shouldWarn, true);
+
+  const confirmedMalicious = assessMlBlockingDecision(
+    'http://paypal-verify-login.tk/signin',
+    { prediction: 'PHISHING', risk_score: 95.0, confidence: 0.95 },
+    strict
+  );
+  assert.equal(confirmedMalicious.classification, 'MALICIOUS');
+  assert.equal(confirmedMalicious.shouldBlock, true);
+});
