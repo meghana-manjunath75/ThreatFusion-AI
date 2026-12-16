@@ -243,11 +243,15 @@ def _indicator_matches_target(ind: Dict[str, Any], normalized_url: str, hostname
     if not val:
         return False
     norm_lower = normalized_url.lower()
-    if val == norm_lower or val == hostname:
-        return True
-    if itype == "domain" and hostname.endswith(f".{val}"):
-        return True
-    return False
+    if itype == "url":
+        return val == norm_lower
+    if itype == "domain":
+        if any(ch in val for ch in ("/", "?", "#", " ")) or "." not in val:
+            return False
+        return val == hostname or hostname.endswith(f".{val}")
+    if itype == "ip":
+        return val == hostname
+    return val == norm_lower or val == hostname
 
 
 def _lookup_threat_intelligence(normalized_url: str, hostname: str) -> Dict[str, Any]:
@@ -277,7 +281,7 @@ def _lookup_threat_intelligence(normalized_url: str, hostname: str) -> Dict[str,
             continue
         ev_inc_id = ev.get("incident_id")
         if ev_inc_id:
-            ev_inc = incidents_by_id.get(ev_inc_id)
+            ev_inc = incidents_by_id.get(ev_inc_id) or db.get_incident(ev_inc_id)
             if ev_inc and str(ev_inc.get("status", "")).upper() in inactive_statuses:
                 continue
         if any(_indicator_matches_target(ind, normalized_url, hostname) for ind in (ev.get("indicators") or [])):
@@ -534,9 +538,10 @@ def verify_url_endpoint():
     )
 
     if adapted is not None:
-        # Only escalate into Threat Intelligence threat incidents when six-state verdict is actually threatening
+        # Only escalate confirmed threats (MALICIOUS / GOVERNMENT_RESTRICTED) as Threat Intelligence incidents.
+        # Unconfirmed SUSPICIOUS / UNVERIFIED warnings must not create threat incidents or poison apex domains.
         intel_payload = dict(adapted)
-        if verdict["classification"] not in {"MALICIOUS", "SUSPICIOUS", "GOVERNMENT_RESTRICTED"}:
+        if verdict["classification"] not in {"MALICIOUS", "GOVERNMENT_RESTRICTED"}:
             intel_payload["prediction"] = "BENIGN"
         try:
             intel_res = process_scan_for_intelligence(

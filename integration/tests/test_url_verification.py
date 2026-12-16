@@ -240,3 +240,83 @@ def test_legacy_benign_incident_does_not_mark_google_suspicious_or_matched_threa
     assert t_data["threat_intelligence"]["threat_matches"] >= 1
     assert "INC-REAL_THREAT1" in t_data["threat_intelligence"]["incident_ids"]
     assert t_data["threat_intelligence"]["status"] == "MATCHED_THREAT"
+
+
+def test_long_search_query_url_and_false_positive_workflow_do_not_poison_google(client):
+    from integration.storage import db
+    from integration.url_verification import _indicator_matches_target
+
+    # Indicator matching safety checks
+    assert _indicator_matches_target({"type": "domain", "value": "google.com"}, "https://www.google.com/", "www.google.com")
+    assert not _indicator_matches_target({"type": "domain", "value": "google.com"}, "https://evil-google.com/", "evil-google.com")
+    assert not _indicator_matches_target(
+        {"type": "url", "value": "https://www.google.com/search?q=castleapp"},
+        "https://www.google.com/",
+        "www.google.com",
+    )
+
+    # Searching a long query on google.com classifies SUSPICIOUS (warn only) and must NOT poison domain google.com in TI
+    search_url = (
+        "https://www.google.com/search?q=castleapp&rlz=1C1VDKB_enIN1179IN1179"
+        "&oq=castleap&gs_lcrp=EgZjaHJvbWUqCggAEAAYsQMYgAQyCggAEAAYsQMYgAQyBggBEEUYOTIJCAIQABgKGIAE"
+        "&sourceid=chrome&ie=utf-8"
+    )
+    r_search = client.post("/api/url/verify", json={"url": search_url, "strict_mode": True})
+    assert r_search.status_code == 200
+    assert r_search.get_json()["classification"] in {"SUSPICIOUS", "UNVERIFIED", "SAFE"}
+
+    # Subsequent scans of https://www.google.com/ must remain SAFE with zero threat matches
+    for _ in range(5):
+        r_g = client.post("/api/url/verify", json={"url": "https://www.google.com/", "strict_mode": True})
+        assert r_g.status_code == 200
+        g_data = r_g.get_json()
+        assert g_data["prediction"] == "BENIGN"
+        assert g_data["classification"] == "SAFE"
+        assert g_data["threat_intelligence"]["matched"] is False
+        assert g_data["threat_intelligence"]["threat_matches"] == 0
+        assert g_data["threat_intelligence"]["status"] == "NO_THREAT_RECORDS"
+
+    # Also verify submitting FALSE_POSITIVE feedback deactivates an open threat incident cleanly
+    db.save_scan_event(
+        {
+            "event_id": "EVT-FP_CHECK1",
+            "timestamp": "2026-12-16T15:55:00+00:00",
+            "module": "url",
+            "prediction": "PHISHING",
+            "attack_type": None,
+            "risk_score": 100.0,
+            "confidence": 1.0,
+            "model_version": "url_v2_lr",
+            "is_threat": True,
+            "summary": "False positive test event",
+            "indicators": [{"type": "domain", "value": "fp-check.test"}],
+            "explainability": None,
+            "incident_id": "INC-FP_CHECK1",
+        }
+    )
+    db.save_incident(
+        {
+            "incident_id": "INC-FP_CHECK1",
+            "title": "URL Threat Detection (PHISHING)",
+            "severity": "CRITICAL",
+            "risk_score": 100.0,
+            "status": "OPEN",
+            "created_at": "2026-12-16T15:55:00+00:00",
+            "updated_at": "2026-12-16T15:55:00+00:00",
+            "summary": "False positive incident test.",
+            "scoring_methodology": "test",
+            "evidence": ["PHISHING"],
+            "event_ids": ["EVT-FP_CHECK1"],
+            "indicators": [{"type": "domain", "value": "fp-check.test"}],
+        }
+    )
+    assert client.post("/api/url/verify", json={"url": "https://fp-check.test/"}).get_json()["threat_intelligence"]["matched"] is True
+    fb = client.post(
+        "/api/intelligence/incidents/INC-FP_CHECK1/feedback",
+        json={"verdict": "FALSE_POSITIVE", "notes": "Benign query false positive"},
+    )
+    assert fb.status_code == 200
+    assert fb.get_json()["incident"]["status"] == "FALSE_POSITIVE"
+    after_fp = client.post("/api/url/verify", json={"url": "https://fp-check.test/"}).get_json()
+    assert after_fp["threat_intelligence"]["matched"] is False
+    assert after_fp["threat_intelligence"]["threat_matches"] == 0

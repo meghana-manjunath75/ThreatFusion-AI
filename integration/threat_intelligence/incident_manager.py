@@ -44,6 +44,15 @@ def process_scan_for_intelligence(
             module=module,
         )
 
+    # Benign scans without independent threat evidence never attach to or escalate Threat Incidents.
+    if not event["is_threat"]:
+        db.save_scan_event(event)
+        return {
+            "event": event,
+            "incident": None,
+            "matches": [],
+        }
+
     existing_events = db.list_scan_events(limit=250)
     events_by_id = {e["event_id"]: e for e in existing_events}
     incidents_by_id = {inc["incident_id"]: inc for inc in db.list_incidents(limit=100)}
@@ -62,15 +71,21 @@ def process_scan_for_intelligence(
     threat_confirmed_matches = [
         m
         for m in confirmed_matches
-        if event["is_threat"]
-        or bool((events_by_id.get(m.get("source_event_id")) or {}).get("is_threat"))
+        if bool((events_by_id.get(m.get("source_event_id")) or {}).get("is_threat"))
         or _is_active_threat_incident(m.get("existing_incident_id"))
     ]
     cross_module_confirmed = sum(1 for m in threat_confirmed_matches if m["cross_module"])
 
     incident = None
-    # Link to existing incident only if a threat-related confirmed match already belongs to one
-    target_inc_id = next((m["existing_incident_id"] for m in threat_confirmed_matches if m.get("existing_incident_id")), None)
+    # Link to existing incident only if a threat-related confirmed match already belongs to an active threat incident
+    target_inc_id = next(
+        (
+            m["existing_incident_id"]
+            for m in threat_confirmed_matches
+            if _is_active_threat_incident(m.get("existing_incident_id"))
+        ),
+        None,
+    )
     if target_inc_id:
         incident = db.get_incident(target_inc_id)
 
@@ -103,13 +118,13 @@ def process_scan_for_intelligence(
         inc_id = f"INC-{uuid.uuid4().hex[:8].upper()}"
         inc_events = [event]
         evidence = [event["summary"]] + [m["reason"] for m in threat_confirmed_matches]
-        # Include matched prior event IDs if they weren't in an incident yet
+        # Include matched prior threat event IDs if they weren't in an incident yet (never sweep benign scans)
         event_ids = [event["event_id"]]
         for m in threat_confirmed_matches:
             if m["source_event_id"] not in event_ids:
-                event_ids.append(m["source_event_id"])
                 prev_ev = next((e for e in existing_events if e["event_id"] == m["source_event_id"]), None)
-                if prev_ev:
+                if prev_ev and prev_ev.get("is_threat"):
+                    event_ids.append(m["source_event_id"])
                     inc_events.append(prev_ev)
                     prev_ev["incident_id"] = inc_id
                     db.save_scan_event(prev_ev)
@@ -216,7 +231,7 @@ def submit_incident_feedback(incident_id: str):
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     db.save_feedback(fb)
-    if verdict in ("INVESTIGATING", "RESOLVED"):
+    if verdict in ("INVESTIGATING", "RESOLVED", "FALSE_POSITIVE"):
         inc["status"] = verdict
         inc["updated_at"] = fb["created_at"]
         db.save_incident(inc)
