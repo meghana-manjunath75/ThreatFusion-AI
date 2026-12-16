@@ -38,12 +38,47 @@ To persist data across container/host restarts, mount or back up `integration/da
 
 ---
 
-## 4. Backend Startup
+## 4. Backend Startup & TLS Reverse-Proxy Deployment
 ```bash
 python app.py
 ```
 - Runs the unified Flask + Flask-SocketIO server (`async_mode="threading"`) on `THREATFUSION_HOST:THREATFUSION_PORT` (default `127.0.0.1:5000`).
-- **Production deployment:** Terminate TLS at Nginx / Caddy, set `THREATFUSION_ENV=production`, `THREATFUSION_TRUST_PROXY=true`, a strong `THREATFUSION_API_KEY`, explicit `THREATFUSION_CORS_ORIGINS`, and `THREATFUSION_ALLOWED_EXTENSION_IDS`, and proxy `/api/*` and `/socket.io/*` (with WebSocket upgrade headers) to the backend.
+- **Production deployment:** Terminate TLS at Nginx or Caddy, set `THREATFUSION_ENV=production`, `THREATFUSION_TRUST_PROXY=true`, a strong `THREATFUSION_API_KEY` (`>= 16` chars), explicit `THREATFUSION_CORS_ORIGINS`, and `THREATFUSION_ALLOWED_EXTENSION_IDS`.
+
+### Documented Nginx TLS Reverse-Proxy Template (Reference Config)
+*(Note: Nginx/Caddy external proxy termination is documented below; runtime tests validate backend `THREATFUSION_TRUST_PROXY` and `X-Forwarded-Proto` handling directly via Flask test client.)*
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name soc.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/soc.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/soc.example.com/privkey.pem;
+
+    location / {
+        root /var/www/threatfusion/frontend/dist;
+        try_files $uri /index.html;
+    }
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:5000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+
+    location /socket.io/ {
+        proxy_pass http://127.0.0.1:5000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}
+```
 
 ---
 

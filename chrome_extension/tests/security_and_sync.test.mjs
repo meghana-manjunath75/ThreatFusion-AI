@@ -148,3 +148,80 @@ test('validateBackendUrl permits HTTP only on loopback and requires HTTPS for re
   assert.equal(validateBackendUrl('javascript:alert(1)').ok, false);
   assert.equal(validateBackendUrl('').ok, false);
 });
+
+test('rejects oversized inputs across domain, URL, email body, links, and blocklist payloads', () => {
+  assert.equal(
+    authorizeAndValidateMessage(
+      { type: 'TF_ADD_BLOCKED_DOMAIN', domain: 'a'.repeat(513) },
+      DASHBOARD_SENDER,
+      EXT_ID
+    ).ok,
+    false
+  );
+  assert.equal(
+    authorizeAndValidateMessage(
+      { type: 'TF_SCAN_URL', url: `https://example.com/${'x'.repeat(2040)}` },
+      CONTENT_SCRIPT_SENDER,
+      EXT_ID
+    ).ok,
+    false
+  );
+  assert.equal(
+    authorizeAndValidateMessage(
+      { type: 'TF_SET_BLOCKLIST', domains: new Array(5001).fill('example.com') },
+      DASHBOARD_SENDER,
+      EXT_ID
+    ).ok,
+    false
+  );
+  assert.equal(
+    authorizeAndValidateMessage(
+      { type: 'TF_SCAN_EMAIL', subject: 'hi', body: 'ok', links: new Array(201).fill('https://example.com') },
+      GMAIL_CONTENT_SENDER,
+      EXT_ID
+    ).ok,
+    false
+  );
+  const longEmail = authorizeAndValidateMessage(
+    { type: 'TF_SCAN_EMAIL', subject: 's'.repeat(1200), body: 'b'.repeat(60000), links: [] },
+    GMAIL_CONTENT_SENDER,
+    EXT_ID
+  );
+  assert.equal(longEmail.ok, true);
+  assert.equal(longEmail.sanitized.subject.length, 1000);
+  assert.equal(longEmail.sanitized.body.length, 50000);
+});
+
+test('api_client never invokes fetch or sends X-API-Key to remote HTTP backendUrl', async () => {
+  let fetchCalled = false;
+  const origFetch = globalThis.fetch;
+  const origChrome = globalThis.chrome;
+
+  globalThis.fetch = async () => {
+    fetchCalled = true;
+    throw new Error('fetch should not have been called');
+  };
+  globalThis.chrome = {
+    storage: {
+      local: {
+        async get() {
+          return {
+            tf_settings: {
+              backendUrl: 'http://remote-soc.example.com:5000',
+              apiKey: 'secret-api-key-123456',
+            },
+          };
+        },
+      },
+    },
+  };
+
+  try {
+    const { checkBackendHealth } = await import('../services/api_client.js');
+    await assert.rejects(() => checkBackendHealth(), /HTTPS/);
+    assert.equal(fetchCalled, false);
+  } finally {
+    globalThis.fetch = origFetch;
+    globalThis.chrome = origChrome;
+  }
+});

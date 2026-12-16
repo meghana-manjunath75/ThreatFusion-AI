@@ -111,6 +111,33 @@ def test_production_mode_https_auth_and_extension_cors_allowlist(monkeypatch):
         )
         assert r_bad_ext.headers.get("Access-Control-Allow-Origin") is None
 
+        # Untrusted proxy cannot spoof X-Forwarded-Proto: https
+        monkeypatch.setenv("THREATFUSION_TRUST_PROXY", "false")
+        r_spoof_proto = client.get(
+            "/api/intelligence/overview",
+            base_url="http://soc.example.com",
+            headers={
+                "X-API-Key": "prod-strong-key-0123456789abcdef",
+                "X-Forwarded-Proto": "https",
+            },
+            environ_base={"REMOTE_ADDR": "203.0.113.10"},
+        )
+        assert r_spoof_proto.status_code == 403
+
+        # Trusted proxy accepts X-Forwarded-Proto: https and sets HSTS
+        monkeypatch.setenv("THREATFUSION_TRUST_PROXY", "true")
+        r_trusted_proxy = client.get(
+            "/api/intelligence/overview",
+            base_url="http://soc.example.com",
+            headers={
+                "X-API-Key": "prod-strong-key-0123456789abcdef",
+                "X-Forwarded-Proto": "https",
+            },
+            environ_base={"REMOTE_ADDR": "10.0.0.5"},
+        )
+        assert r_trusted_proxy.status_code == 200
+        assert "max-age=" in (r_trusted_proxy.headers.get("Strict-Transport-Security") or "")
+
 
 def test_rate_limit_cannot_be_bypassed_by_spoofed_xff(monkeypatch):
     monkeypatch.setenv("THREATFUSION_ENV", "development")
