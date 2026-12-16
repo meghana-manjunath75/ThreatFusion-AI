@@ -2,8 +2,8 @@
  * URL validation, normalization, and cache-aware scanning via Flask backend.
  */
 
-import { explainUrlBackend, scanUrlBackend } from './api_client.js';
-import { getCachedUrlResult, getSettings, setCachedUrlResult } from './storage_service.js';
+import { explainUrlBackend, verifyUrlBackend } from './api_client.js';
+import { getCachedUrlResult, getCustomBlocklist, getSettings, setCachedUrlResult } from './storage_service.js';
 
 const UNSUPPORTED_PROTOCOLS = ['chrome:', 'chrome-extension:', 'edge:', 'about:', 'file:', 'javascript:', 'data:', 'blob:'];
 
@@ -44,9 +44,11 @@ export async function analyzeUrlWithCache(rawUrl, { includeExplanation = false, 
   }
 
   const normalized = normalizeUrl(rawUrl);
-  const settings = await getSettings();
+  const [settings, customBlocklist] = await Promise.all([getSettings(), getCustomBlocklist()]);
+  const cacheKey = `${normalized}|strict:${Boolean(settings.strictMode)}`;
+
   if (!forceRescan) {
-    const cached = await getCachedUrlResult(normalized);
+    const cached = await getCachedUrlResult(cacheKey);
     if (cached) {
       return {
         status: 'CACHED',
@@ -57,13 +59,26 @@ export async function analyzeUrlWithCache(rawUrl, { includeExplanation = false, 
     }
   }
 
-  const [scanRes, explanation] = await Promise.all([
-    scanUrlBackend(normalized),
+  const [verifyRes, explanation] = await Promise.all([
+    verifyUrlBackend(normalized, {
+      customBlocklist,
+      strictMode: Boolean(settings.strictMode),
+    }),
     includeExplanation ? explainUrlBackend(normalized).catch(() => null) : Promise.resolve(null),
   ]);
 
-  const fullResult = { ...scanRes, explanation };
-  await setCachedUrlResult(normalized, fullResult, settings.cacheTtlMinutes || 30);
+  const rawRisk = verifyRes?.risk_score;
+  const normalizedRisk =
+    typeof rawRisk === 'number' && Number.isFinite(rawRisk)
+      ? Math.round(Math.min(100, Math.max(0, rawRisk)) * 100) / 100
+      : null;
+
+  const fullResult = {
+    ...verifyRes,
+    risk_score: normalizedRisk,
+    explanation,
+  };
+  await setCachedUrlResult(cacheKey, fullResult, settings.cacheTtlMinutes || 30);
 
   return {
     status: 'SCANNED',

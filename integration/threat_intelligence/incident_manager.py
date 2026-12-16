@@ -45,20 +45,28 @@ def process_scan_for_intelligence(
         )
 
     existing_events = db.list_scan_events(limit=250)
+    events_by_id = {e["event_id"]: e for e in existing_events}
     matches = find_indicator_matches(event, existing_events)
     confirmed_matches = [m for m in matches if m["relationship_type"] == "CONFIRMED"]
-    cross_module_confirmed = sum(1 for m in confirmed_matches if m["cross_module"])
+    threat_confirmed_matches = [
+        m
+        for m in confirmed_matches
+        if event["is_threat"]
+        or bool(m.get("existing_incident_id"))
+        or bool((events_by_id.get(m.get("source_event_id")) or {}).get("is_threat"))
+    ]
+    cross_module_confirmed = sum(1 for m in threat_confirmed_matches if m["cross_module"])
 
     incident = None
-    # Link to existing incident if a confirmed match already belongs to one
-    target_inc_id = next((m["existing_incident_id"] for m in confirmed_matches if m.get("existing_incident_id")), None)
+    # Link to existing incident only if a threat-related confirmed match already belongs to one
+    target_inc_id = next((m["existing_incident_id"] for m in threat_confirmed_matches if m.get("existing_incident_id")), None)
     if target_inc_id:
         incident = db.get_incident(target_inc_id)
 
     if incident is not None:
         if event["event_id"] not in incident["event_ids"]:
             incident["event_ids"].append(event["event_id"])
-        for m in matches:
+        for m in threat_confirmed_matches:
             incident["evidence"].append(m["reason"])
         existing_ind_keys = {(i["type"], i["value"]) for i in incident["indicators"]}
         for ind in indicators:
@@ -79,14 +87,14 @@ def process_scan_for_intelligence(
         event["incident_id"] = incident["incident_id"]
         db.save_incident(incident)
 
-    elif event["is_threat"] or confirmed_matches:
-        # Create a new incident for threat detections or confirmed cross-event indicator matches
+    elif event["is_threat"] or threat_confirmed_matches:
+        # Create a new incident only for threat detections or confirmed matches involving a threat
         inc_id = f"INC-{uuid.uuid4().hex[:8].upper()}"
         inc_events = [event]
-        evidence = [event["summary"]] + [m["reason"] for m in matches]
+        evidence = [event["summary"]] + [m["reason"] for m in threat_confirmed_matches]
         # Include matched prior event IDs if they weren't in an incident yet
         event_ids = [event["event_id"]]
-        for m in confirmed_matches:
+        for m in threat_confirmed_matches:
             if m["source_event_id"] not in event_ids:
                 event_ids.append(m["source_event_id"])
                 prev_ev = next((e for e in existing_events if e["event_id"] == m["source_event_id"]), None)

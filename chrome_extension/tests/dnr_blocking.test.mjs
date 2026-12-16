@@ -250,9 +250,10 @@ test('rule_manager authoritative DNR lifecycle: sync, add, remove, strict, disab
   assert.equal(status.customRuleCount, 2);
 });
 
-test('analyzeUrlWithCache bypasses tf_url_cache and hits /api/url/scan when forceRescan=true', async () => {
+test('analyzeUrlWithCache bypasses tf_url_cache and hits /api/url/verify when forceRescan=true', async () => {
   const store = {
-    tf_settings: { backendUrl: 'http://127.0.0.1:5000', cacheTtlMinutes: 30 },
+    tf_settings: { backendUrl: 'http://127.0.0.1:5000', cacheTtlMinutes: 30, strictMode: true },
+    tf_custom_blocklist: ['hitv.app', 'castleapp.com'],
     tf_url_cache: {},
   };
   const calls = [];
@@ -278,7 +279,18 @@ test('analyzeUrlWithCache bypasses tf_url_cache and hits /api/url/scan when forc
       ok: true,
       status: 200,
       async json() {
-        return { prediction: 'BENIGN', risk_score: 12.5, model_version: 'url_v2_lr', reasons: ['Safe'] };
+        return {
+          verified: true,
+          classification: 'TRUSTED',
+          prediction: 'BENIGN',
+          risk_score: 12.5,
+          block_source: null,
+          should_block: false,
+          should_warn: false,
+          threat_intelligence: { available: true, matched: false, status: 'NO_THREAT_RECORDS' },
+          model_version: 'url_v2_lr',
+          reasons: ['Safe'],
+        };
       },
     };
   };
@@ -287,8 +299,9 @@ test('analyzeUrlWithCache bypasses tf_url_cache and hits /api/url/scan when forc
     const { analyzeUrlWithCache } = await import('../services/url_analyzer.js');
     const first = await analyzeUrlWithCache('https://example.com/');
     assert.equal(first.fromCache, false);
+    assert.equal(first.classification, 'TRUSTED');
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, 'http://127.0.0.1:5000/api/url/scan');
+    assert.equal(calls[0].url, 'http://127.0.0.1:5000/api/url/verify');
 
     const cached = await analyzeUrlWithCache('https://example.com/');
     assert.equal(cached.fromCache, true);
@@ -341,4 +354,14 @@ test('assessMlBlockingDecision preserves six-state classification and strict mod
   );
   assert.equal(confirmedMalicious.classification, 'MALICIOUS');
   assert.equal(confirmedMalicious.shouldBlock, true);
+});
+
+test('buildCustomBlockWarningUrl passes MALICIOUS, USER_CONFIGURED_BLOCKLIST, and NOT_SCORED', async () => {
+  const { buildCustomBlockWarningUrl } = await import('../services/domain_utils.js');
+  const url = buildCustomBlockWarningUrl('hitv.app', (rel) => `chrome-extension://testext/${rel}`);
+  const parsed = new URL(url);
+  assert.equal(parsed.searchParams.get('classification'), 'MALICIOUS');
+  assert.equal(parsed.searchParams.get('block_source'), 'USER_CONFIGURED_BLOCKLIST');
+  assert.equal(parsed.searchParams.get('risk_score'), 'NOT_SCORED');
+  assert.equal(parsed.searchParams.get('prediction'), 'BLOCKED');
 });

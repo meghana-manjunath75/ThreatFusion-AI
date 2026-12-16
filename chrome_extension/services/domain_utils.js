@@ -306,8 +306,10 @@ export function buildCustomBlockWarningUrl(
     url: targetUrl || `https://${domain}/`,
     domain,
     source: 'custom_blocklist',
+    classification: 'MALICIOUS',
     prediction: 'BLOCKED',
-    risk_score: '100',
+    block_source: 'USER_CONFIGURED_BLOCKLIST',
+    risk_score: 'NOT_SCORED',
     model_version: strictMode ? 'custom_blocklist_strict_v1' : 'custom_blocklist_v1',
     reasons: JSON.stringify([`Domain "${domain}" is listed in your Custom Blocklist.`]),
   });
@@ -388,6 +390,28 @@ function extractPrimaryDomainLabel(hostname) {
  * to trigger automatic navigation blocking, without hardcoding popular-domain exceptions.
  */
 export function assessMlBlockingDecision(rawUrl, scanResult, settings = {}) {
+  const validStates = new Set([
+    'TRUSTED',
+    'SAFE',
+    'SUSPICIOUS',
+    'MALICIOUS',
+    'GOVERNMENT_RESTRICTED',
+    'UNVERIFIED',
+  ]);
+  if (scanResult?.verified && validStates.has(String(scanResult?.classification || '').toUpperCase())) {
+    const cls = String(scanResult.classification).toUpperCase();
+    const predUpper = String(scanResult?.prediction || '').toUpperCase();
+    return {
+      shouldBlock: Boolean(scanResult.should_block),
+      shouldWarn: Boolean(scanResult.should_warn),
+      classification: cls,
+      blockSource: scanResult.block_source || null,
+      mlFlagged: ['PHISHING', 'MALICIOUS', 'ATTACK'].includes(predUpper),
+      indicatorCount: 0,
+      strongIndicator: cls === 'MALICIOUS',
+    };
+  }
+
   const prediction = String(scanResult?.prediction || '').toUpperCase();
   const mlFlagged = ['PHISHING', 'MALICIOUS', 'ATTACK'].includes(prediction);
   const riskScore = Number(scanResult?.risk_score ?? 0);

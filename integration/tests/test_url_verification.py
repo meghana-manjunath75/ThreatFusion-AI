@@ -56,7 +56,32 @@ def test_url_verify_endpoint_exists_and_handles_legitimate_and_custom_blocklist(
         assert d["prediction"] == "BLOCKED"
         assert d["user_blocked"] is True
         assert d["block_source"] == "USER_CONFIGURED_BLOCKLIST"
+        assert d["risk_score"] is None
         assert d["should_block"] is True
+
+    # Known malicious evaluation dataset URL -> MALICIOUS + valid numeric risk_score 0..100 + block
+    r_mal = client.post(
+        "/api/url/verify",
+        json={"url": "http://192.168.1.20/paypal-login-verify/secure/account.php", "strict_mode": True},
+    )
+    assert r_mal.status_code == 200
+    d_mal = r_mal.get_json()
+    assert d_mal["classification"] == "MALICIOUS"
+    assert d_mal["prediction"] == "PHISHING"
+    assert isinstance(d_mal["risk_score"], (int, float)) and 0 <= d_mal["risk_score"] <= 100
+    assert d_mal["should_block"] is True
+
+    # Unknown URL with insufficient threat intelligence and no strong indicators -> UNVERIFIED (not MALICIOUS or SAFE)
+    r_unv = client.post(
+        "/api/url/verify",
+        json={"url": "https://unknown-domain-check.org/", "strict_mode": True},
+    )
+    assert r_unv.status_code == 200
+    d_unv = r_unv.get_json()
+    assert d_unv["classification"] == "UNVERIFIED"
+    assert d_unv["should_block"] is False
+    assert d_unv["should_warn"] is True
+    assert d_unv["threat_intelligence"]["matched"] is False
 
     # hitv.com must NOT be confused with hitv.app
     r_lookalike = client.post(
@@ -106,6 +131,7 @@ def test_url_verify_government_restriction_and_six_states(client, monkeypatch):
         reasons=[],
         threat_intel={"available": True, "matched": False, "threat_matches": 0, "status": "NO_THREAT_RECORDS"},
         strict_mode=True,
+        lexical_signals={"indicator_count": 1, "strong_indicator": False},
     )
     assert res_suspicious["classification"] == "SUSPICIOUS"
     assert res_suspicious["should_block"] is False

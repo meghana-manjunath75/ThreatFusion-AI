@@ -81,6 +81,27 @@ export async function scanUrlBackend(url) {
   return data;
 }
 
+export async function verifyUrlBackend(url, { customBlocklist = [], strictMode = false } = {}) {
+  console.log('[RESCAN] Sending URL scan request', { endpoint: '/api/url/verify', method: 'POST', url });
+  const data = await requestJson('/api/url/verify', {
+    method: 'POST',
+    body: {
+      url,
+      custom_blocklist: Array.isArray(customBlocklist) ? customBlocklist : [],
+      strict_mode: Boolean(strictMode),
+    },
+    timeoutMs: 15000,
+  });
+  console.log('[RESCAN] Backend response received', {
+    endpoint: '/api/url/verify',
+    status: 200,
+    classification: data?.classification,
+    prediction: data?.prediction,
+    risk_score: data?.risk_score,
+  });
+  return data;
+}
+
 export async function explainUrlBackend(url) {
   return requestJson('/api/explain/url', {
     method: 'POST',

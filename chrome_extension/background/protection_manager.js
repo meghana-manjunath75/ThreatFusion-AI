@@ -21,13 +21,17 @@ import { analyzeUrlWithCache, isScannableUrl } from '../services/url_analyzer.js
 import { installDynamicBlockRule } from './rule_manager.js';
 
 export function buildWarningPageUrl(url, scanResult) {
+  const hasNumericRisk = typeof scanResult.risk_score === 'number' && Number.isFinite(scanResult.risk_score);
+  const isCustom = scanResult.source === 'custom_blocklist' || scanResult.block_source === 'USER_CONFIGURED_BLOCKLIST';
   const params = new URLSearchParams({
     url,
     domain: scanResult.matchedDomain || '',
     source: scanResult.source || 'ml_classifier',
-    prediction: scanResult.prediction || 'PHISHING',
-    risk_score: String(scanResult.risk_score ?? 0),
-    model_version: scanResult.model_version || 'url_v2_lr',
+    classification: scanResult.classification || (isCustom ? 'MALICIOUS' : 'MALICIOUS'),
+    block_source: scanResult.block_source || (isCustom ? 'USER_CONFIGURED_BLOCKLIST' : 'ML_CLASSIFIER'),
+    prediction: scanResult.prediction || (isCustom ? 'BLOCKED' : 'PHISHING'),
+    risk_score: hasNumericRisk ? String(scanResult.risk_score) : 'NOT_SCORED',
+    model_version: scanResult.model_version || (isCustom ? 'custom_blocklist_v1' : 'url_v2_lr'),
     reasons: JSON.stringify((scanResult.reasons || []).slice(0, 5)),
     timestamp: scanResult.timestamp || new Date().toISOString(),
   });
@@ -84,8 +88,17 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
       url: rawUrl,
       prediction: 'BLOCKED',
       classification: 'MALICIOUS',
+      block_source: 'USER_CONFIGURED_BLOCKLIST',
       blockSource: 'USER_CONFIGURED_BLOCKLIST',
-      risk_score: 100,
+      should_block: true,
+      should_warn: false,
+      threat_intelligence: {
+        available: false,
+        matched: false,
+        status: 'LOCAL_BLOCKLIST_OVERRIDE',
+      },
+      risk_score: null,
+      confidence: null,
       model_version: settings.strictMode ? 'custom_blocklist_strict_v1' : 'custom_blocklist_v1',
       source: 'custom_blocklist',
       matchedDomain,
@@ -101,7 +114,9 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
     await appendScanHistory({
       module: 'url',
       url: rawUrl,
+      classification: record.classification,
       prediction: record.prediction,
+      block_source: record.block_source,
       risk_score: record.risk_score,
       model_version: record.model_version,
       reasons: record.reasons,
@@ -110,7 +125,9 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
 
     await appendBlockedEvent({
       url: rawUrl,
+      classification: record.classification,
       prediction: record.prediction,
+      block_source: record.block_source,
       risk_score: record.risk_score,
       model_version: record.model_version,
       reasons: record.reasons,
@@ -123,7 +140,7 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
         category: actionType,
         action: 'blocked_custom_domain',
         prediction: record.prediction,
-        risk_score: record.risk_score,
+        risk_score: 0,
         model_version: record.model_version,
       }).catch(() => {});
     }
@@ -145,11 +162,21 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
     const mlDecision = assessMlBlockingDecision(result.url, result, settings);
     const isThreat = mlDecision.shouldBlock;
     const nowIso = new Date().toISOString();
+    const numericRisk =
+      typeof result.risk_score === 'number' && Number.isFinite(result.risk_score)
+        ? result.risk_score
+        : null;
     const record = {
       ...result,
-      source: 'ml_classifier',
-      classification: mlDecision.classification || result.classification || 'SAFE',
-      shouldWarn: Boolean(mlDecision.shouldWarn),
+      source: result.user_blocked ? 'custom_blocklist' : 'ml_classifier',
+      classification: mlDecision.classification || result.classification || 'UNVERIFIED',
+      prediction: result.prediction || 'UNKNOWN',
+      risk_score: numericRisk,
+      block_source: result.block_source ?? mlDecision.blockSource ?? null,
+      should_block: Boolean(isThreat),
+      should_warn: Boolean(result.should_warn ?? mlDecision.shouldWarn),
+      threat_intelligence: result.threat_intelligence || { available: false, matched: false, status: 'UNKNOWN' },
+      shouldWarn: Boolean(result.should_warn ?? mlDecision.shouldWarn),
       mlFlagged: mlDecision.mlFlagged,
       timestamp: nowIso,
     };
@@ -163,9 +190,11 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
       await appendScanHistory({
         module: 'url',
         url: result.url,
-        prediction: result.prediction,
-        risk_score: result.risk_score,
-        model_version: result.model_version,
+        classification: record.classification,
+        prediction: record.prediction,
+        block_source: record.block_source,
+        risk_score: record.risk_score,
+        model_version: record.model_version,
         reasons: result.reasons || [],
         timestamp: nowIso,
       });
@@ -176,19 +205,21 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
           category: actionType,
           action: isThreat ? 'detected_threat' : 'allowed',
           prediction: result.prediction,
-          risk_score: result.risk_score,
+          risk_score: record.risk_score ?? 0,
           model_version: result.model_version,
         }).catch(() => {});
       }
     }
 
-    if (isThreat && settings.blockMaliciousLinks) {
+    if (isThreat && (settings.blockMaliciousLinks || record.user_blocked || record.government_restricted)) {
       await installDynamicBlockRule(result.url, record).catch(() => {});
       await appendBlockedEvent({
         url: result.url,
-        prediction: result.prediction,
-        risk_score: result.risk_score,
-        model_version: result.model_version,
+        classification: record.classification,
+        prediction: record.prediction,
+        block_source: record.block_source || 'ML_CLASSIFIER',
+        risk_score: record.risk_score,
+        model_version: record.model_version,
         reasons: result.reasons || [],
         timestamp: nowIso,
       });

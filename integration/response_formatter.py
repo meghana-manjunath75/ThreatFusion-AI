@@ -57,8 +57,11 @@ def adapt_scan_response(data: Dict[str, Any], module_name: str) -> Dict[str, Any
 
     # Single-record response normalization
     adapted.setdefault("prediction", "UNKNOWN")
-    risk_val = adapted.get("risk_score", 0)
-    adapted["risk_score"] = round(float(risk_val), 2) if risk_val is not None else 0.0
+    risk_val = adapted.get("risk_score", None)
+    if isinstance(risk_val, (int, float)) and not isinstance(risk_val, bool):
+        adapted["risk_score"] = round(max(0.0, min(100.0, float(risk_val))), 2)
+    else:
+        adapted["risk_score"] = None
 
     conf_val = adapted.get("confidence", None)
     adapted["confidence"] = round(float(conf_val), 4) if isinstance(conf_val, (int, float)) else None

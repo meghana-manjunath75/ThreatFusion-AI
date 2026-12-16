@@ -5,7 +5,9 @@ const protectionToggle = document.getElementById('protectionToggle');
 const strictModeToggle = document.getElementById('strictModeToggle');
 const backendPill = document.getElementById('backendPill');
 const currentUrlEl = document.getElementById('currentUrl');
+const classificationEl = document.getElementById('classificationValue');
 const predictionEl = document.getElementById('predictionValue');
+const blockSourceEl = document.getElementById('blockSourceValue');
 const riskEl = document.getElementById('riskValue');
 const reasonsBox = document.getElementById('reasonsBox');
 const rescanBtn = document.getElementById('rescanBtn');
@@ -69,8 +71,13 @@ function applyTheme(theme) {
 
 function renderTabPrediction(data) {
   if (!data) {
+    if (classificationEl) {
+      classificationEl.textContent = 'NOT SCANNED';
+      classificationEl.style.color = 'var(--warn)';
+    }
     predictionEl.textContent = 'NOT SCANNED';
     predictionEl.style.color = 'var(--warn)';
+    if (blockSourceEl) blockSourceEl.textContent = 'NONE';
     riskEl.textContent = '--';
     reasonsBox.textContent = 'Click Rescan Current Site to analyze this URL.';
     return;
@@ -78,8 +85,13 @@ function renderTabPrediction(data) {
 
   const isUnavailable = data.status === 'UNAVAILABLE' || data.prediction === 'SCAN FAILED';
   if (isUnavailable) {
+    if (classificationEl) {
+      classificationEl.textContent = 'SCAN FAILED';
+      classificationEl.style.color = 'var(--danger)';
+    }
     predictionEl.textContent = 'SCAN FAILED';
     predictionEl.style.color = 'var(--danger)';
+    if (blockSourceEl) blockSourceEl.textContent = data.errorCode || 'ERROR';
     riskEl.textContent = '--';
     const detail = data.error || (Array.isArray(data.reasons) && data.reasons[0]) || 'Unable to scan URL.';
     const hint = Array.isArray(data.reasons) && data.reasons[1] ? data.reasons[1] : 'Check backend status and click Rescan Current Site to retry.';
@@ -87,10 +99,54 @@ function renderTabPrediction(data) {
     return;
   }
 
-  predictionEl.textContent = data.prediction || 'NOT SCANNED';
-  riskEl.textContent = data.risk_score !== null && data.risk_score !== undefined ? `${Number(data.risk_score).toFixed(1)}/100` : '--';
+  const isCustomBlock =
+    data.status === 'BLOCKED_CUSTOM' ||
+    data.user_blocked === true ||
+    data.source === 'custom_blocklist' ||
+    data.block_source === 'USER_CONFIGURED_BLOCKLIST';
 
-  const isThreat = ['PHISHING', 'MALICIOUS', 'ATTACK', 'BLOCKED'].includes(String(data.prediction).toUpperCase());
+  const classification = isCustomBlock
+    ? 'MALICIOUS'
+    : String(
+        data.classification ||
+          (['PHISHING', 'MALICIOUS', 'ATTACK'].includes(String(data.prediction).toUpperCase())
+            ? 'MALICIOUS'
+            : String(data.prediction).toUpperCase() === 'BENIGN'
+            ? 'SAFE'
+            : 'UNVERIFIED')
+      ).toUpperCase();
+
+  const blockSource = isCustomBlock
+    ? 'USER_CONFIGURED_BLOCKLIST'
+    : data.block_source || (data.should_block ? 'ML_CLASSIFIER' : 'NONE');
+
+  const hasNumericRisk =
+    !isCustomBlock &&
+    typeof data.risk_score === 'number' &&
+    Number.isFinite(data.risk_score);
+
+  if (classificationEl) {
+    classificationEl.textContent = classification;
+    classificationEl.style.color = ['MALICIOUS', 'GOVERNMENT_RESTRICTED'].includes(classification)
+      ? 'var(--danger)'
+      : ['TRUSTED', 'SAFE'].includes(classification)
+      ? 'var(--safe)'
+      : 'var(--warn)';
+  }
+
+  predictionEl.textContent = data.prediction || (isCustomBlock ? 'BLOCKED' : 'NOT SCANNED');
+  riskEl.textContent = hasNumericRisk
+    ? `${Math.min(100, Math.max(0, Number(data.risk_score))).toFixed(1)}/100`
+    : isCustomBlock || data.government_restricted
+    ? 'NOT SCORED'
+    : '--';
+  if (blockSourceEl) {
+    blockSourceEl.textContent = blockSource;
+  }
+
+  const isThreat =
+    ['PHISHING', 'MALICIOUS', 'ATTACK', 'BLOCKED'].includes(String(data.prediction).toUpperCase()) ||
+    ['MALICIOUS', 'GOVERNMENT_RESTRICTED'].includes(classification);
   predictionEl.style.color = isThreat
     ? 'var(--danger)'
     : data.prediction === 'BENIGN'
@@ -99,7 +155,7 @@ function renderTabPrediction(data) {
 
   const reasons = Array.isArray(data.reasons) ? data.reasons : [];
   const baseText = reasons.length > 0 ? reasons.slice(0, 2).join(' · ') : 'No suspicious indicators detected.';
-  reasonsBox.textContent = data.classification ? `[${data.classification}] ${baseText}` : baseText;
+  reasonsBox.textContent = baseText;
 }
 
 async function init() {
@@ -134,7 +190,13 @@ async function init() {
     recentAlertsList.innerHTML = '';
     for (const item of blocked.slice(0, 5)) {
       const li = document.createElement('li');
-      li.textContent = `${item.prediction} (${Number(item.risk_score ?? 0).toFixed(0)}/100) — ${item.url}`;
+      const cls = item.classification || (item.block_source === 'USER_CONFIGURED_BLOCKLIST' ? 'MALICIOUS' : item.prediction);
+      const src = item.block_source ? ` [${item.block_source}]` : '';
+      const scoreText =
+        typeof item.risk_score === 'number' && Number.isFinite(item.risk_score)
+          ? `${item.risk_score.toFixed(1)}/100`
+          : 'NOT SCORED';
+      li.textContent = `${cls}${src} (${scoreText}) — ${item.url}`;
       recentAlertsList.appendChild(li);
     }
   }

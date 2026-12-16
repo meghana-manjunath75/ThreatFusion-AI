@@ -1,15 +1,18 @@
 """Unified URL Verification Blueprint (/api/url/verify) for ThreatFusion AI.
 
-Reuses the existing Malicious URL Detection predictor (`predict_url`), response
-contract adapter, SHAP explainability, SQLite Threat Intelligence records,
-explicit user-configured blocklists, and configured government restriction entries
-without duplicating ML classification models or inventing restricted domains.
+Reuses the existing Malicious URL Detection predictor (`predict_url`) and feature
+extractor (`extract_url_features`), response contract adapter, SQLite Threat
+Intelligence records, explicit user-configured blocklists, and configured
+government restriction entries without duplicating ML classification models or
+inventing restricted domains.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
+import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlsplit, urlunsplit
@@ -25,6 +28,25 @@ verify_bp = Blueprint("url_verification", __name__)
 
 _URL_PREDICTOR: Optional[Callable[[Any], Dict[str, Any]]] = None
 _GOV_REGISTRY_PATH = Path(__file__).resolve().parent / "data" / "government_restrictions.json"
+_SENSITIVE_BRANDS = (
+    "paypal",
+    "apple",
+    "amazon",
+    "microsoft",
+    "google",
+    "facebook",
+    "netflix",
+    "chase",
+    "wellsfargo",
+    "bankofamerica",
+    "citibank",
+    "instagram",
+    "whatsapp",
+    "dropbox",
+    "icloud",
+    "adobe",
+)
+_IPV4_RE = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
 
 CLASSIFICATION_STATES = (
     "TRUSTED",
@@ -52,7 +74,7 @@ def normalize_domain_entry(raw: Any) -> Optional[str]:
             s = (urlsplit(s).hostname or "").lower()
         except ValueError:
             return None
-    s = s.split("/")[0].split(":")[0].lstrip("*.")
+    s = s.split("/")[0].split(":")[0].lstrip("*.").rstrip(".")
     if not s or " " in s or "." not in s:
         return None
     return s
@@ -73,7 +95,7 @@ def normalize_verification_url(raw: Any) -> Tuple[Optional[str], Optional[str], 
     scheme = parsed.scheme.lower()
     if scheme not in {"http", "https"}:
         return None, None, "Only HTTP and HTTPS URLs can be verified."
-    hostname = (parsed.hostname or "").lower()
+    hostname = (parsed.hostname or "").lower().rstrip(".")
     if not hostname:
         return None, None, "URL must include a valid hostname."
 
@@ -82,16 +104,18 @@ def normalize_verification_url(raw: Any) -> Tuple[Optional[str], Optional[str], 
 
 
 def find_domain_match(hostname: str, entries: Iterable[Any]) -> Optional[str]:
-    host = (hostname or "").strip().lower()
+    host = (hostname or "").strip().lower().rstrip(".")
     if not host:
         return None
+    best_match = None
     for entry in entries or ():
         dom = normalize_domain_entry(entry)
         if not dom:
             continue
         if host == dom or host.endswith(f".{dom}"):
-            return dom
-    return None
+            if not best_match or len(dom) > len(best_match):
+                best_match = dom
+    return best_match
 
 
 def get_configured_government_restrictions(explicit_list: Optional[Iterable[Any]] = None) -> List[str]:
@@ -124,6 +148,92 @@ def get_configured_government_restrictions(explicit_list: Optional[Iterable[Any]
             pass
 
     return domains
+
+
+def _extract_lexical_signals(normalized_url: str, hostname: str) -> Dict[str, Any]:
+    """Compute multi-signal phishing indicator counts consistently with the URL module & extension."""
+    parsed = urlsplit(normalized_url)
+    host_parts = [p for p in hostname.split(".") if p]
+    primary_label = host_parts[-2] if len(host_parts) >= 2 else hostname
+    non_primary = " ".join(
+        [
+            ".".join(host_parts[:-2]),
+            parsed.path or "",
+            parsed.query or "",
+        ]
+    ).lower()
+
+    lower_url = normalized_url.lower()
+    has_ip = bool(_IPV4_RE.match(hostname))
+    has_punycode = "xn--" in hostname
+    has_at = "@" in lower_url
+    is_long = len(normalized_url) > 75
+    subdomain_count = max(0, len(host_parts) - 2)
+    has_deep_subdomains = subdomain_count >= 3
+    is_http = parsed.scheme.lower() == "http"
+    external_brand = any(b in non_primary and b not in primary_label for b in _SENSITIVE_BRANDS)
+
+    # Reuse URL module feature extractor when importable cleanly without polluting sys.modules
+    feats: Dict[str, float] = {}
+    url_mod_dir = str((Path(__file__).resolve().parent.parent / "malicious_url_detection").resolve())
+    saved_path = list(sys.path)
+    saved_pre = {k: v for k, v in sys.modules.items() if k == "preprocessing" or k.startswith("preprocessing.")}
+    for k in list(saved_pre.keys()):
+        sys.modules.pop(k, None)
+    try:
+        sys.path.insert(0, url_mod_dir)
+        from preprocessing.feature_engineering import extract_url_features
+
+        feats = extract_url_features(normalized_url)
+    except Exception:
+        feats = {}
+    finally:
+        sys.path[:] = saved_path
+        for k in list(sys.modules.keys()):
+            if k == "preprocessing" or k.startswith("preprocessing."):
+                sys.modules.pop(k, None)
+        sys.modules.update(saved_pre)
+
+    kw_hits = int(feats.get("suspicious_keyword_count", 0))
+    has_suspicious_tld = int(feats.get("has_suspicious_tld", 0)) == 1
+    has_shortener = int(feats.get("has_shortener", 0)) == 1
+
+    indicator_count = 0
+    if has_ip:
+        indicator_count += 2
+    if has_punycode:
+        indicator_count += 2
+    if has_suspicious_tld:
+        indicator_count += 1
+    if has_shortener:
+        indicator_count += 1
+    if has_at:
+        indicator_count += 2
+    if has_deep_subdomains:
+        indicator_count += 1
+    if is_long:
+        indicator_count += 1
+    if kw_hits >= 2:
+        indicator_count += 2
+    elif kw_hits == 1:
+        indicator_count += 1
+    if external_brand:
+        indicator_count += 1
+    if is_http and indicator_count >= 1:
+        indicator_count += 1
+
+    strong_indicator = (
+        has_ip
+        or has_punycode
+        or has_at
+        or (has_suspicious_tld and kw_hits >= 1)
+        or (external_brand and kw_hits >= 1)
+    )
+    return {
+        "indicator_count": indicator_count,
+        "strong_indicator": strong_indicator,
+        "keyword_hits": kw_hits,
+    }
 
 
 def _lookup_threat_intelligence(normalized_url: str, hostname: str) -> Dict[str, Any]:
@@ -182,13 +292,14 @@ def classify_six_state(
     *,
     normalized_url: str,
     prediction: str,
-    risk_score: float,
+    risk_score: Optional[float],
     confidence: Optional[float],
     reasons: List[str],
     threat_intel: Dict[str, Any],
     user_blocked_domain: Optional[str] = None,
     gov_restricted_domain: Optional[str] = None,
     strict_mode: bool = False,
+    lexical_signals: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Compute the authoritative six-state verification result."""
     if user_blocked_domain:
@@ -219,11 +330,19 @@ def classify_six_state(
     is_ml_threat = pred_upper in {"PHISHING", "MALICIOUS", "ATTACK"}
     ti_matched = bool(threat_intel.get("matched"))
     is_https = normalized_url.lower().startswith("https://")
+    score_val = float(risk_score) if isinstance(risk_score, (int, float)) else 0.0
     conf_val = float(confidence) if isinstance(confidence, (int, float)) else 0.0
+    signals = lexical_signals or {"indicator_count": 0, "strong_indicator": False}
+    ind_count = int(signals.get("indicator_count", 0))
+    strong_ind = bool(signals.get("strong_indicator", False))
 
-    # Confirmed malicious: high-risk ML threat, confirmed threat-intel hit, or strict multi-signal threat
-    confirmed_block_score = 55.0 if strict_mode else 70.0
-    if (is_ml_threat and risk_score >= confirmed_block_score) or (is_ml_threat and ti_matched) or (ti_matched and risk_score >= 50.0):
+    # Confirmed malicious: strong/multi lexical threat or confirmed TI hit with elevated score
+    confirmed_threshold = 50.0 if strict_mode else 65.0
+    strong_threshold = 50.0 if strict_mode else 70.0
+    has_confirmed_ml_block = is_ml_threat and (
+        (strong_ind and score_val >= strong_threshold) or (ind_count >= 2 and score_val >= confirmed_threshold)
+    )
+    if has_confirmed_ml_block or (ti_matched and score_val >= 50.0):
         return {
             "classification": "MALICIOUS",
             "state": "MALICIOUS",
@@ -235,8 +354,8 @@ def classify_six_state(
             "should_warn": False,
         }
 
-    # Suspicious: ML flagged below confirmation threshold, or borderline elevated risk/intel
-    if is_ml_threat or risk_score >= 50.0 or ti_matched:
+    # Suspicious: ML-flagged with partial indicators or confirmed threat intel below block threshold
+    if (is_ml_threat and ind_count >= 1) or ti_matched:
         return {
             "classification": "SUSPICIOUS",
             "state": "SUSPICIOUS",
@@ -248,9 +367,15 @@ def classify_six_state(
             "should_warn": True,
         }
 
-    # Unverified: missing TI records cannot prove safety for elevated-ambiguity or plain HTTP URLs
+    # Unverified: missing TI records cannot prove safety when ML flagged without phishing indicators
+    # OR when URL has elevated ambiguity / non-HTTPS unknown destination
     ti_available = bool(threat_intel.get("available"))
-    if (not ti_available and risk_score >= 30.0) or risk_score >= 45.0 or (not is_https and risk_score >= 30.0):
+    if (
+        (is_ml_threat and ind_count == 0 and not ti_matched)
+        or (not ti_available and score_val >= 30.0)
+        or score_val >= 45.0
+        or (not is_https and score_val >= 30.0)
+    ):
         return {
             "classification": "UNVERIFIED",
             "state": "UNVERIFIED",
@@ -259,11 +384,11 @@ def classify_six_state(
             "block_source": None,
             "matched_domain": None,
             "should_block": False,
-            "should_warn": bool(strict_mode),
+            "should_warn": bool(strict_mode or is_ml_threat),
         }
 
-    # Trusted vs Safe for clean low-risk HTTPS sites
-    if is_https and risk_score <= 20.0 and conf_val >= 0.8:
+    # Trusted vs Safe for clean ML BENIGN HTTPS sites
+    if is_https and score_val <= 20.0 and conf_val >= 0.8:
         state_name = "TRUSTED"
     else:
         state_name = "SAFE"
@@ -310,15 +435,18 @@ def verify_url_endpoint():
     threat_intel = _lookup_threat_intelligence(normalized_url, hostname)
 
     if user_matched or gov_matched:
+        # Blocklist-only enforcement without ML scoring -> risk_score is None (UI displays NOT SCORED)
         prediction = "BLOCKED"
-        confidence = 1.0
-        risk_score = 100.0
+        confidence = None
+        risk_score: Optional[float] = None
         model_version = "policy_override_v1"
         reasons = [
             f'Domain "{user_matched}" is explicitly listed in user-configured blocklist.'
             if user_matched
             else f'Domain "{gov_matched}" is listed in configured government restriction registry.'
         ]
+        lexical_signals = None
+        adapted = None
     else:
         if _URL_PREDICTOR is None:
             return jsonify({"module": "url", "error": "URL classification model is unavailable."}), 503
@@ -332,22 +460,11 @@ def verify_url_endpoint():
 
         prediction = adapted["prediction"]
         confidence = adapted["confidence"]
-        risk_score = float(adapted["risk_score"] or 0.0)
+        raw_score = adapted.get("risk_score")
+        risk_score = round(max(0.0, min(100.0, float(raw_score))), 2) if isinstance(raw_score, (int, float)) else None
         model_version = adapted["model_version"]
         reasons = list(adapted.get("reasons") or [])
-
-        # Record real ML verification scan into Threat Intelligence / Live SOC feed
-        try:
-            intel_res = process_scan_for_intelligence(
-                module="url",
-                raw_input=normalized_url,
-                response_payload=adapted,
-                explainability=None,
-                target_summary=normalized_url[:120],
-            )
-            emit_scan_and_incident_updates(intel_res)
-        except Exception:
-            pass
+        lexical_signals = _extract_lexical_signals(normalized_url, hostname)
 
     verdict = classify_six_state(
         normalized_url=normalized_url,
@@ -359,7 +476,25 @@ def verify_url_endpoint():
         user_blocked_domain=user_matched,
         gov_restricted_domain=gov_matched,
         strict_mode=strict_mode,
+        lexical_signals=lexical_signals,
     )
+
+    if adapted is not None:
+        # Only escalate into Threat Intelligence threat incidents when six-state verdict is actually threatening
+        intel_payload = dict(adapted)
+        if verdict["classification"] not in {"MALICIOUS", "SUSPICIOUS", "GOVERNMENT_RESTRICTED"}:
+            intel_payload["prediction"] = "BENIGN"
+        try:
+            intel_res = process_scan_for_intelligence(
+                module="url",
+                raw_input=normalized_url,
+                response_payload=intel_payload,
+                explainability=None,
+                target_summary=normalized_url[:120],
+            )
+            emit_scan_and_incident_updates(intel_res)
+        except Exception:
+            pass
 
     return jsonify(
         {
@@ -370,7 +505,7 @@ def verify_url_endpoint():
             "domain": hostname,
             "prediction": prediction,
             "confidence": confidence,
-            "risk_score": round(risk_score, 2),
+            "risk_score": risk_score,
             "reasons": reasons,
             "model_version": model_version,
             "threat_intelligence": threat_intel,
