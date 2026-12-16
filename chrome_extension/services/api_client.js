@@ -3,11 +3,16 @@
  * Uses configurable backendUrl and optional X-API-Key stored in chrome.storage.local.
  */
 
+import { validateBackendUrl } from './domain_utils.js';
 import { getSettings } from './storage_service.js';
 
 async function requestJson(path, options = {}) {
   const settings = await getSettings();
-  const baseUrl = String(settings.backendUrl || 'http://127.0.0.1:5000').replace(/\/+$/, '');
+  const validated = validateBackendUrl(settings.backendUrl || 'http://127.0.0.1:5000');
+  if (!validated.ok) {
+    throw new Error(validated.error);
+  }
+  const baseUrl = validated.url;
   const headers = {
     'Content-Type': 'application/json',
     ...(options.headers || {}),

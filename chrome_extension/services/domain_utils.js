@@ -465,3 +465,32 @@ export function assessMlBlockingDecision(rawUrl, scanResult, settings = {}) {
     strongIndicator,
   };
 }
+
+/**
+ * Validate backend API URL: allows HTTP only for loopback hosts, requires HTTPS for remote hosts.
+ */
+export function validateBackendUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    return { ok: false, url: null, error: 'Backend URL cannot be empty.' };
+  }
+  let parsed;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return { ok: false, url: null, error: 'Backend URL must be a valid URL.' };
+  }
+  const proto = parsed.protocol.toLowerCase();
+  if (proto !== 'http:' && proto !== 'https:') {
+    return { ok: false, url: null, error: 'Backend URL must use HTTP (localhost only) or HTTPS.' };
+  }
+  const host = (parsed.hostname || '').toLowerCase();
+  const isLoopback = host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
+  if (proto === 'http:' && !isLoopback) {
+    return {
+      ok: false,
+      url: null,
+      error: 'Remote backend URLs must use HTTPS (HTTP is permitted only for localhost/127.0.0.1).',
+    };
+  }
+  return { ok: true, url: parsed.toString().replace(/\/+$/, ''), error: null };
+}

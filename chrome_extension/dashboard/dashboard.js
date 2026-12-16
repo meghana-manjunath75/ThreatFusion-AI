@@ -1,3 +1,4 @@
+import { validateBackendUrl } from '../services/domain_utils.js';
 import {
   clearAllExtensionData,
   getBlockedEvents,
@@ -303,8 +304,14 @@ themeBtn.addEventListener('click', async () => {
 refreshBtn.addEventListener('click', loadAll);
 
 document.getElementById('saveSettingsBtn').addEventListener('click', async () => {
+  const rawBackendUrl = backendUrlInput.value.trim() || 'http://127.0.0.1:5000';
+  const urlCheck = validateBackendUrl(rawBackendUrl);
+  if (!urlCheck.ok) {
+    setStatusMessage(settingsStatus, urlCheck.error, true);
+    return;
+  }
   await saveSettings({
-    backendUrl: backendUrlInput.value.trim() || 'http://127.0.0.1:5000',
+    backendUrl: urlCheck.url,
     apiKey: apiKeyInput.value.trim(),
     protectionEnabled: chkProtection.checked,
     strictMode: chkStrictMode.checked,

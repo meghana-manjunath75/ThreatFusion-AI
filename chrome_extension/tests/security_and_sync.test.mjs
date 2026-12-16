@@ -5,6 +5,7 @@ import {
   authorizeAndValidateMessage,
   PRIVILEGED_MESSAGE_TYPES,
 } from '../services/message_security.js';
+import { validateBackendUrl } from '../services/domain_utils.js';
 
 const EXT_ID = 'mcllamlfagbefoolaljhajgoogbnnljd';
 const DASHBOARD_SENDER = {
@@ -133,4 +134,17 @@ test('content script TF_SCAN_URL cannot spoof tabId and TF_SCAN_EMAIL is restric
     EXT_ID
   );
   assert.equal(emailFromGmail.ok, true);
+});
+
+test('validateBackendUrl permits HTTP only on loopback and requires HTTPS for remote hosts', () => {
+  assert.equal(validateBackendUrl('http://127.0.0.1:5000').ok, true);
+  assert.equal(validateBackendUrl('http://localhost:5000/').url, 'http://localhost:5000');
+  assert.equal(validateBackendUrl('https://soc.example.com:8443/').ok, true);
+
+  const remoteHttp = validateBackendUrl('http://soc.example.com:5000');
+  assert.equal(remoteHttp.ok, false);
+  assert.match(remoteHttp.error, /HTTPS/);
+
+  assert.equal(validateBackendUrl('javascript:alert(1)').ok, false);
+  assert.equal(validateBackendUrl('').ok, false);
 });
