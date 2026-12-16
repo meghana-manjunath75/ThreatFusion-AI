@@ -9,6 +9,7 @@ import {
   fetchOverviewBackend,
   reportFalsePositiveBackend,
 } from '../services/api_client.js';
+import { authorizeAndValidateMessage } from '../services/message_security.js';
 import {
   addCustomBlockedDomain,
   getCustomBlocklist,
@@ -54,27 +55,33 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
     try {
-      switch (message?.type) {
+      const auth = authorizeAndValidateMessage(message, sender, chrome.runtime.id);
+      if (!auth.ok) {
+        sendResponse({ ok: false, code: auth.code, error: auth.error });
+        return;
+      }
+      const { sanitized } = auth;
+
+      switch (message.type.trim()) {
         case 'TF_SCAN_URL': {
-          const tabId = message.tabId ?? sender?.tab?.id ?? null;
-          const res = await evaluateUrlForTab(message.url, tabId, {
-            includeExplanation: Boolean(message.includeExplanation),
-            actionType: message.actionType || 'link_click',
+          const res = await evaluateUrlForTab(sanitized.url, sanitized.tabId, {
+            includeExplanation: sanitized.includeExplanation,
+            actionType: sanitized.actionType,
           });
           sendResponse({ ok: true, data: res });
           break;
         }
         case 'TF_SCAN_EMAIL': {
           const res = await evaluateEmailPayload({
-            subject: message.subject || '',
-            body: message.body || '',
-            links: message.links || [],
+            subject: sanitized.subject,
+            body: sanitized.body,
+            links: sanitized.links,
           });
           sendResponse({ ok: true, data: res });
           break;
         }
         case 'TF_GET_TAB_STATUS': {
-          const tabId = message.tabId ?? sender?.tab?.id;
+          const tabId = sanitized.tabId ?? sender?.tab?.id;
           const status = tabId !== undefined ? await getTabStatus(tabId) : null;
           sendResponse({ ok: true, data: status });
           break;
@@ -98,7 +105,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           break;
         }
         case 'TF_SYNC_DNR_RULES': {
-          const syncStatus = await syncDnrRules({ reason: message.reason || 'manual_sync' });
+          const syncStatus = await syncDnrRules({ reason: sanitized.reason });
           const rules = await getDynamicBlockRules();
           sendResponse({ ok: syncStatus.ok, data: { syncStatus, rules }, error: syncStatus.errors.join('; ') || undefined });
           break;
@@ -113,7 +120,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           break;
         }
         case 'TF_ADD_BLOCKED_DOMAIN': {
-          const added = await addCustomBlockedDomain(message.domain);
+          const added = await addCustomBlockedDomain(sanitized.domain);
           if (!added.ok) {
             sendResponse({ ok: false, error: added.error });
             break;
@@ -134,7 +141,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           break;
         }
         case 'TF_REMOVE_BLOCKED_DOMAIN': {
-          const removed = await removeCustomBlockedDomain(message.domain);
+          const removed = await removeCustomBlockedDomain(sanitized.domain);
           const syncStatus = await syncDnrRules({ reason: 'remove_blocked_domain' });
           const rules = await getDynamicBlockRules();
           sendResponse({
@@ -151,7 +158,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           break;
         }
         case 'TF_SET_BLOCKLIST': {
-          const saved = await saveCustomBlocklist(message.domains || []);
+          const saved = await saveCustomBlocklist(sanitized.domains);
           const syncStatus = await syncDnrRules({ reason: 'set_blocklist' });
           const rules = await getDynamicBlockRules();
           sendResponse({
@@ -167,14 +174,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           break;
         }
         case 'TF_TEST_DNR_MATCH': {
-          const match = await testDnrMatchOutcome(message.url, message.resourceType || 'main_frame');
+          const match = await testDnrMatchOutcome(sanitized.url, sanitized.resourceType);
           sendResponse({ ok: true, data: match });
           break;
         }
         case 'TF_REPORT_FP': {
           const res = await reportFalsePositiveBackend({
-            url: message.url,
-            notes: message.notes || '',
+            url: sanitized.url,
+            notes: sanitized.notes,
           });
           sendResponse({ ok: true, data: res });
           break;

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -21,11 +22,21 @@ REQUIRED_CONTRACT_KEYS = {"module", "prediction", "risk_score", "confidence", "r
 
 
 @pytest.fixture(scope="module")
-def unified_client():
-    app = create_unified_app()
-    app.config["TESTING"] = True
-    with app.test_client() as client:
-        yield app, client
+def unified_client(tmp_path_factory):
+    db_dir = tmp_path_factory.mktemp("unified_db")
+    db_path = db_dir / "unified_test.db"
+    prev_db_path = os.environ.get("THREATFUSION_DB_PATH")
+    os.environ["THREATFUSION_DB_PATH"] = str(db_path)
+    try:
+        app = create_unified_app()
+        app.config["TESTING"] = True
+        with app.test_client() as client:
+            yield app, client
+    finally:
+        if prev_db_path is None:
+            os.environ.pop("THREATFUSION_DB_PATH", None)
+        else:
+            os.environ["THREATFUSION_DB_PATH"] = prev_db_path
 
 
 def test_unified_startup_and_routes(unified_client):
@@ -139,8 +150,9 @@ def test_invalid_inputs_across_all_modules(unified_client):
     assert client.post("/api/network/scan").status_code == 400
 
 
-def test_independent_module_availability_degraded():
+def test_independent_module_availability_degraded(tmp_path, monkeypatch):
     """Failure in one module must not mark the remaining modules unavailable."""
+    monkeypatch.setenv("THREATFUSION_DB_PATH", str(tmp_path / "degraded_test.db"))
     from integration import unified_api
 
     real_loader = unified_api._load_module_isolated

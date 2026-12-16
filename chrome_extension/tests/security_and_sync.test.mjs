@@ -1,0 +1,136 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  authorizeAndValidateMessage,
+  PRIVILEGED_MESSAGE_TYPES,
+} from '../services/message_security.js';
+
+const EXT_ID = 'mcllamlfagbefoolaljhajgoogbnnljd';
+const DASHBOARD_SENDER = {
+  id: EXT_ID,
+  frameId: 0,
+  tab: { id: 10, url: `chrome-extension://${EXT_ID}/dashboard/dashboard.html` },
+  url: `chrome-extension://${EXT_ID}/dashboard/dashboard.html`,
+  origin: `chrome-extension://${EXT_ID}`,
+};
+const POPUP_SENDER = {
+  id: EXT_ID,
+  url: `chrome-extension://${EXT_ID}/popup/popup.html`,
+  origin: `chrome-extension://${EXT_ID}`,
+};
+const IFRAMED_WARNING_SENDER = {
+  id: EXT_ID,
+  frameId: 5,
+  tab: { id: 44, url: 'https://evil.example/embed' },
+  url: `chrome-extension://${EXT_ID}/warning/warning.html`,
+};
+const CONTENT_SCRIPT_SENDER = {
+  id: EXT_ID,
+  tab: { id: 42, url: 'https://untrusted-site.example/page' },
+  url: 'https://untrusted-site.example/page',
+};
+const GMAIL_CONTENT_SENDER = {
+  id: EXT_ID,
+  tab: { id: 43, url: 'https://mail.google.com/mail/u/0/#inbox' },
+  url: 'https://mail.google.com/mail/u/0/#inbox',
+};
+const FOREIGN_EXT_SENDER = {
+  id: 'zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz',
+  url: 'chrome-extension://zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz/evil.html',
+};
+
+test('rejects all privileged blocklist/DNR messages from content scripts and foreign extensions', () => {
+  for (const msgType of PRIVILEGED_MESSAGE_TYPES) {
+    const payload =
+      msgType === 'TF_ADD_BLOCKED_DOMAIN' || msgType === 'TF_REMOVE_BLOCKED_DOMAIN'
+        ? { type: msgType, domain: 'hitv.app' }
+        : msgType === 'TF_SET_BLOCKLIST'
+        ? { type: msgType, domains: ['hitv.app'] }
+        : msgType === 'TF_TEST_DNR_MATCH' || msgType === 'TF_REPORT_FP'
+        ? { type: msgType, url: 'https://hitv.app/' }
+        : { type: msgType };
+
+    const fromContent = authorizeAndValidateMessage(payload, CONTENT_SCRIPT_SENDER, EXT_ID);
+    assert.equal(fromContent.ok, false, `Content script must NOT be allowed to call ${msgType}`);
+    assert.equal(fromContent.code, 'FORBIDDEN_PRIVILEGED_ACTION');
+
+    const fromForeign = authorizeAndValidateMessage(payload, FOREIGN_EXT_SENDER, EXT_ID);
+    assert.equal(fromForeign.ok, false, `Foreign extension must NOT be allowed to call ${msgType}`);
+    assert.equal(fromForeign.code, 'FORBIDDEN_SENDER');
+
+    const fromIframedWarning = authorizeAndValidateMessage(payload, IFRAMED_WARNING_SENDER, EXT_ID);
+    assert.equal(fromIframedWarning.ok, false, `Iframed warning page must NOT be allowed to call ${msgType}`);
+    assert.equal(fromIframedWarning.code, 'FORBIDDEN_PRIVILEGED_ACTION');
+  }
+});
+
+test('allows trusted extension pages to invoke privileged actions with valid payloads', () => {
+  const addRes = authorizeAndValidateMessage(
+    { type: 'TF_ADD_BLOCKED_DOMAIN', domain: 'netmirror.app' },
+    DASHBOARD_SENDER,
+    EXT_ID
+  );
+  assert.equal(addRes.ok, true);
+  assert.equal(addRes.sanitized.domain, 'netmirror.app');
+
+  const syncRes = authorizeAndValidateMessage(
+    { type: 'TF_SYNC_DNR_RULES', reason: 'popup_strict_toggle' },
+    POPUP_SENDER,
+    EXT_ID
+  );
+  assert.equal(syncRes.ok, true);
+  assert.equal(syncRes.sanitized.reason, 'popup_strict_toggle');
+});
+
+test('rejects malformed payloads and unknown message types', () => {
+  assert.equal(authorizeAndValidateMessage(null, DASHBOARD_SENDER, EXT_ID).ok, false);
+  assert.equal(authorizeAndValidateMessage([], DASHBOARD_SENDER, EXT_ID).ok, false);
+  assert.equal(authorizeAndValidateMessage({ type: '' }, DASHBOARD_SENDER, EXT_ID).ok, false);
+  assert.equal(
+    authorizeAndValidateMessage({ type: 'TF_ADD_BLOCKED_DOMAIN', domain: '' }, DASHBOARD_SENDER, EXT_ID).ok,
+    false
+  );
+  assert.equal(
+    authorizeAndValidateMessage({ type: 'TF_ADD_BLOCKED_DOMAIN', domain: 12345 }, DASHBOARD_SENDER, EXT_ID).ok,
+    false
+  );
+  assert.equal(
+    authorizeAndValidateMessage({ type: 'TF_SET_BLOCKLIST', domains: ['ok.com', 99] }, DASHBOARD_SENDER, EXT_ID).ok,
+    false
+  );
+  assert.equal(
+    authorizeAndValidateMessage({ type: 'TF_GET_TAB_STATUS', tabId: -1 }, POPUP_SENDER, EXT_ID).ok,
+    false
+  );
+  assert.equal(
+    authorizeAndValidateMessage({ type: 'TF_UNKNOWN_CMD' }, DASHBOARD_SENDER, EXT_ID).code,
+    'UNKNOWN_MESSAGE_TYPE'
+  );
+});
+
+test('content script TF_SCAN_URL cannot spoof tabId and TF_SCAN_EMAIL is restricted to Gmail', () => {
+  const urlScan = authorizeAndValidateMessage(
+    { type: 'TF_SCAN_URL', url: 'https://example.com', tabId: 9999, actionType: 'evil_spoof' },
+    CONTENT_SCRIPT_SENDER,
+    EXT_ID
+  );
+  assert.equal(urlScan.ok, true);
+  assert.equal(urlScan.sanitized.tabId, 42); // Forced to sender.tab.id
+  assert.equal(urlScan.sanitized.actionType, 'link_click'); // Coerced to safe default
+
+  const emailFromRandomSite = authorizeAndValidateMessage(
+    { type: 'TF_SCAN_EMAIL', subject: 'hi', body: 'test', links: [] },
+    CONTENT_SCRIPT_SENDER,
+    EXT_ID
+  );
+  assert.equal(emailFromRandomSite.ok, false);
+  assert.equal(emailFromRandomSite.code, 'FORBIDDEN_SENDER');
+
+  const emailFromGmail = authorizeAndValidateMessage(
+    { type: 'TF_SCAN_EMAIL', subject: 'Verify', body: 'Body', links: ['https://example.com'] },
+    GMAIL_CONTENT_SENDER,
+    EXT_ID
+  );
+  assert.equal(emailFromGmail.ok, true);
+});

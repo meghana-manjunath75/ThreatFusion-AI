@@ -147,8 +147,12 @@ async function loadAll() {
   const settings = await getSettings();
   applyTheme(settings.theme);
 
-  backendUrlInput.value = settings.backendUrl;
-  apiKeyInput.value = settings.apiKey || '';
+  if (document.activeElement !== backendUrlInput) {
+    backendUrlInput.value = settings.backendUrl;
+  }
+  if (document.activeElement !== apiKeyInput) {
+    apiKeyInput.value = settings.apiKey || '';
+  }
   chkProtection.checked = Boolean(settings.protectionEnabled);
   chkStrictMode.checked = Boolean(settings.strictMode);
   chkUrl.checked = Boolean(settings.urlScanningEnabled);
@@ -353,6 +357,25 @@ document.getElementById('clearDataBtn').addEventListener('click', async () => {
   await clearAllExtensionData();
   setStatusMessage(settingsStatus, 'Cleared local URL cache and extension history (custom blocklist preserved).');
   await loadAll();
+});
+
+let storageRefreshTimer = null;
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== 'local') return;
+  const watchedKeys = [
+    'tf_settings',
+    'tf_custom_blocklist',
+    'tf_dnr_sync_status',
+    'tf_blocked_events',
+    'tf_scan_history',
+    'tf_email_alerts',
+  ];
+  if (watchedKeys.some((k) => k in changes)) {
+    clearTimeout(storageRefreshTimer);
+    storageRefreshTimer = setTimeout(() => {
+      loadAll();
+    }, 80);
+  }
 });
 
 loadAll();

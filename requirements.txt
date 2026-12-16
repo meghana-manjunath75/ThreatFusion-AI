@@ -1,0 +1,21 @@
+# ThreatFusion AI Unified Backend & Testing Dependencies
+# scikit-learn is pinned to 1.8.0 to maintain pickle compatibility with saved ML models.
+Flask==3.1.3
+Flask-SocketIO==5.7.2
+Werkzeug==3.1.9
+numpy==2.5.5
+pandas==3.1.2
+scipy==1.18.1
+scikit-learn==1.8.0
+xgboost==3.4.1
+joblib==1.6.0
+shap==0.54.1
+matplotlib==3.11.2
+seaborn==0.13.2
+psutil==7.2.2
+pytest==9.2.0
+playwright==1.66.0
+python-socketio==5.20.0
+python-engineio==4.15.3
+simple-websocket==1.1.0
+wsproto==1.3.2

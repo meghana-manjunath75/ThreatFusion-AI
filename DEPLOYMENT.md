@@ -21,6 +21,7 @@ npm run build
 Outputs optimized, code-split static assets to `frontend/dist/`.
 
 ## 4. Backend Startup
+Create and activate a virtual environment with `pip install -r requirements.txt` (`scikit-learn==1.8.0` is pinned for saved model compatibility), then run:
 ```bash
 python app.py
 ```

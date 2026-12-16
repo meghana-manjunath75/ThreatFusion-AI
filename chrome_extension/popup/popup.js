@@ -98,6 +98,17 @@ if (strictModeToggle) {
   });
 }
 
+let popupSyncTimer = null;
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== 'local') return;
+  if (changes.tf_settings || changes.tf_blocked_events || changes.tf_tab_status || changes.tf_dnr_sync_status) {
+    clearTimeout(popupSyncTimer);
+    popupSyncTimer = setTimeout(() => {
+      init();
+    }, 80);
+  }
+});
+
 rescanBtn.addEventListener('click', () => {
   if (!activeTab?.url) return;
   rescanBtn.disabled = true;
