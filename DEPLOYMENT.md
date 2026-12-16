@@ -42,11 +42,17 @@ To persist data across container/host restarts, mount or back up `integration/da
 ```bash
 python app.py
 ```
-- Runs the unified Flask + Flask-SocketIO server (`async_mode="threading"`) on `THREATFUSION_HOST:THREATFUSION_PORT` (default `127.0.0.1:5000`).
-- **Production deployment:** Terminate TLS at Nginx or Caddy, set `THREATFUSION_ENV=production`, `THREATFUSION_TRUST_PROXY=true`, a strong `THREATFUSION_API_KEY` (`>= 16` chars), explicit `THREATFUSION_CORS_ORIGINS`, and `THREATFUSION_ALLOWED_EXTENSION_IDS`.
+- **Development (`THREATFUSION_ENV=development`):** Runs Flask + Flask-SocketIO (`async_mode="threading"`) on `THREATFUSION_HOST:THREATFUSION_PORT` (default `127.0.0.1:5000`).
+- **Production (`THREATFUSION_ENV=production`):** Automatically selects `async_mode="gevent"` and serves via `gevent.pywsgi.WSGIServer` + `geventwebsocket.handler.WebSocketHandler` (refuses to start on Werkzeug in production). Terminate TLS at Caddy (`deploy/Caddyfile.example`) or Nginx, and set `THREATFUSION_TRUST_PROXY=true`, `THREATFUSION_REQUIRE_HTTPS=true`, a strong `THREATFUSION_API_KEY` (`>= 16` chars), explicit `THREATFUSION_CORS_ORIGINS`, and `THREATFUSION_ALLOWED_EXTENSION_IDS`.
 
-### Documented Nginx TLS Reverse-Proxy Template (Reference Config)
-*(Note: Nginx/Caddy external proxy termination is documented below; runtime tests validate backend `THREATFUSION_TRUST_PROXY` and `X-Forwarded-Proto` handling directly via Flask test client.)*
+### Tested Caddy 2 TLS Reverse Proxy (`deploy/Caddyfile.example`)
+Live-tested with `caddy.exe` + OpenSSL TLS certificates serving `frontend/dist/` over HTTPS and proxying `/api/*` and `/socket.io/*` (HTTP polling + `wss://` WebSocket upgrade) to `127.0.0.1:5000`. Copy and adapt `deploy/Caddyfile.example` with your domain or certificate paths and run:
+```bash
+caddy run --config deploy/Caddyfile.example
+```
+
+### Documented Nginx TLS Reverse-Proxy Template (Reference Config — Not Live-Tested)
+*(Nginx configuration below is a reference template; Caddy 2 was live-tested for TLS termination and WebSocket proxying.)*
 ```nginx
 server {
     listen 443 ssl http2;
@@ -92,14 +98,15 @@ npm run dev
 Production static build (outputs to `frontend/dist/`):
 ```bash
 cd frontend
-npm install
+npm ci
 npm run build
 ```
 
 ---
 
 ## 6. Chrome Extension Installation & Packaging
-- **Developer / Unpacked:** Open `chrome://extensions/`, enable **Developer mode**, click **Load unpacked**, and select `chrome_extension/`.
+- **Developer / Unpacked:** Open `chrome://extensions/`, enable **Developer mode**, click **Load unpacked**, and select `chrome_extension/` (or extracted release folder).
+- **Store / Enterprise Distribution:** See [docs/CHROME_WEB_STORE_JUSTIFICATION.md](docs/CHROME_WEB_STORE_JUSTIFICATION.md) for Chrome Web Store permission rationales and enterprise `ExtensionInstallForcelist` policy deployment.
 - **Release Packaging:** Validate `manifest.json` and build a clean release zip excluding `tests/`, docs, and temporary files:
   ```bash
   python scripts/package_extension.py

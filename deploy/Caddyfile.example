@@ -1,0 +1,34 @@
+# ThreatFusion AI — Production TLS Reverse Proxy (Caddy 2)
+# Replace {$THREATFUSION_DOMAIN} (e.g. threatfusion.example.com) and certificate paths as needed.
+# Do NOT commit real API keys or private keys.
+
+{$THREATFUSION_DOMAIN:127.0.0.1} {
+	# For local/private TLS verification with OpenSSL certificates:
+	# tls /path/to/server.crt /path/to/server.key
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	@backend_routes {
+		path /api/* /socket.io/*
+	}
+
+	handle @backend_routes {
+		reverse_proxy 127.0.0.1:5000 {
+			header_up Host {host}
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	handle {
+		root * ./frontend/dist
+		try_files {path} /index.html
+		file_server
+	}
+}

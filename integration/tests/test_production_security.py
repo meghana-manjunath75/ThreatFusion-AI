@@ -170,3 +170,21 @@ def test_rate_limit_cannot_be_bypassed_by_spoofed_xff(monkeypatch):
             headers={"X-Forwarded-For": "198.51.100.3"},
             environ_base={"REMOTE_ADDR": "192.0.2.50"},
         ).status_code == 429
+
+
+def test_websocket_production_async_mode_and_extension_cors(monkeypatch):
+    from integration.monitoring import websocket_manager as ws_mod
+
+    monkeypatch.setenv("THREATFUSION_ENV", "production")
+    monkeypatch.setenv("THREATFUSION_CORS_ORIGINS", "https://soc.example.com,*")
+    monkeypatch.setenv("THREATFUSION_ALLOWED_EXTENSION_IDS", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    monkeypatch.delenv("THREATFUSION_ASYNC_MODE", raising=False)
+
+    origins = ws_mod._cors_origins()
+    assert "*" not in origins
+    assert "https://soc.example.com" in origins
+    assert "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" in origins
+    assert ws_mod._resolve_async_mode() == "gevent"
+
+    monkeypatch.setenv("THREATFUSION_ENV", "development")
+    assert ws_mod._resolve_async_mode() == "threading"
