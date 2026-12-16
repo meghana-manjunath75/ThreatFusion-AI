@@ -231,14 +231,17 @@ def test_session_cookie_auth_csrf_and_socketio_rejection(monkeypatch):
         set_cookie = r_ok.headers.get("Set-Cookie", "")
         assert "HttpOnly" in set_cookie
         assert "SameSite=Lax" in set_cookie
+        assert "Secure" in set_cookie
         assert "prod-session-key-0123456789abcdef" not in set_cookie
         assert r_ok.headers.get("Access-Control-Allow-Credentials") == "true"
+
+        captured_cookie = client.get_cookie("threatfusion_session", domain="soc.example.com").value
 
         # Protected GET works via session cookie alone
         r_ov = client.get("/api/intelligence/overview", base_url="https://soc.example.com")
         assert r_ov.status_code == 200
 
-        # Cookie-authenticated mutating POST requires X-Requested-With CSRF header
+        # Cookie-authenticated mutating POST and logout require X-Requested-With CSRF header
         r_no_csrf = client.post("/api/protected/mutate", base_url="https://soc.example.com")
         assert r_no_csrf.status_code == 403
         r_with_csrf = client.post(
@@ -248,15 +251,102 @@ def test_session_cookie_auth_csrf_and_socketio_rejection(monkeypatch):
         )
         assert r_with_csrf.status_code == 200
 
-        # Logout clears session
-        r_out = client.post("/api/auth/logout", base_url="https://soc.example.com")
+        r_logout_no_csrf = client.post("/api/auth/logout", base_url="https://soc.example.com")
+        assert r_logout_no_csrf.status_code == 403
+
+        # Logout revokes session server-side and clears cookie
+        r_out = client.post(
+            "/api/auth/logout",
+            headers={"X-Requested-With": "ThreatFusion", "X-Forwarded-Proto": "https"},
+            base_url="https://soc.example.com",
+        )
         assert r_out.status_code == 200
         assert client.get("/api/intelligence/overview", base_url="https://soc.example.com").status_code == 401
 
-    # Socket.IO connect guard: reject unauthenticated, accept valid key/session
-    from integration.monitoring.websocket_manager import _handle_socketio_connect
+        # Replaying pre-logout cookie must be rejected by both HTTP and Socket.IO
+        client.set_cookie("threatfusion_session", captured_cookie, domain="soc.example.com")
+        assert client.get("/api/intelligence/overview", base_url="https://soc.example.com").status_code == 401
 
+        from integration.monitoring.websocket_manager import _handle_socketio_connect
+
+        with app.test_request_context(
+            "/socket.io/",
+            headers={"Cookie": f"threatfusion_session={captured_cookie}"},
+        ):
+            assert _handle_socketio_connect(None) is False
+
+    # Socket.IO connect guard: reject unauthenticated, accept valid key/session
     with app.test_request_context("/socket.io/"):
         assert _handle_socketio_connect(None) is False
         assert _handle_socketio_connect({"api_key": "wrong-key"}) is False
         assert _handle_socketio_connect({"api_key": "prod-session-key-0123456789abcdef"}) is True
+
+
+def test_session_expiry_fixation_rotation_and_restart_behavior(monkeypatch):
+    import secrets
+    from integration import security as sec_mod
+    from integration.monitoring.websocket_manager import _handle_socketio_connect
+
+    monkeypatch.setenv("THREATFUSION_ENV", "production")
+    monkeypatch.setenv("THREATFUSION_API_KEY", "prod-lifecycle-key-0123456789abc")
+    monkeypatch.setenv("THREATFUSION_CORS_ORIGINS", "https://soc.example.com")
+    monkeypatch.setenv("THREATFUSION_TRUST_PROXY", "true")
+    monkeypatch.setenv("THREATFUSION_SESSION_TTL_SEC", "300")
+    monkeypatch.setenv("THREATFUSION_SESSION_SECRET", "rotation-secret-v1-0123456789abcdef")
+
+    app = _make_min_app(testing=True)
+    with app.test_client() as client:
+        # 1. Login and capture initial cookie
+        r1 = client.post(
+            "/api/auth/session",
+            headers={"X-API-Key": "prod-lifecycle-key-0123456789abc", "X-Forwarded-Proto": "https"},
+            base_url="https://soc.example.com",
+        )
+        assert r1.status_code == 200
+        tok1 = client.get_cookie("threatfusion_session", domain="soc.example.com").value
+
+        # 2. Session fixation prevention: re-login revokes tok1 and issues a fresh tok2
+        r2 = client.post(
+            "/api/auth/session",
+            headers={"X-API-Key": "prod-lifecycle-key-0123456789abc", "X-Forwarded-Proto": "https"},
+            base_url="https://soc.example.com",
+        )
+        assert r2.status_code == 200
+        tok2 = client.get_cookie("threatfusion_session", domain="soc.example.com").value
+        assert tok2 != tok1
+
+        # Replaying pre-rotation tok1 fails with 401
+        client.set_cookie("threatfusion_session", tok1, domain="soc.example.com")
+        assert client.get("/api/intelligence/overview", base_url="https://soc.example.com").status_code == 401
+
+        # tok2 succeeds while within TTL
+        client.set_cookie("threatfusion_session", tok2, domain="soc.example.com")
+        assert client.get("/api/intelligence/overview", base_url="https://soc.example.com").status_code == 200
+
+        # 3. Secret rotation invalidates tok2 immediately on both HTTP and Socket.IO
+        monkeypatch.setenv("THREATFUSION_SESSION_SECRET", "rotation-secret-v2-fedcba9876543210")
+        assert client.get("/api/intelligence/overview", base_url="https://soc.example.com").status_code == 401
+        with app.test_request_context("/socket.io/", headers={"Cookie": f"threatfusion_session={tok2}"}):
+            assert _handle_socketio_connect(None) is False
+
+        # Restore v1 secret to test expiry directly
+        monkeypatch.setenv("THREATFUSION_SESSION_SECRET", "rotation-secret-v1-0123456789abcdef")
+        assert client.get("/api/intelligence/overview", base_url="https://soc.example.com").status_code == 200
+
+        # 4. Expiry: advance clock past TTL (300s) -> HTTP 401 and Socket.IO rejected
+        future = sec_mod.time.time() + 400
+        monkeypatch.setattr(sec_mod.time, "time", lambda: future)
+        assert client.get("/api/intelligence/overview", base_url="https://soc.example.com").status_code == 401
+        with app.test_request_context("/socket.io/", headers={"Cookie": f"threatfusion_session={tok2}"}):
+            assert _handle_socketio_connect(None) is False
+
+    # 5. Ephemeral secret restart behavior when THREATFUSION_SESSION_SECRET is unset
+    monkeypatch.undo()
+    monkeypatch.setenv("THREATFUSION_ENV", "production")
+    monkeypatch.setenv("THREATFUSION_API_KEY", "prod-lifecycle-key-0123456789abc")
+    monkeypatch.delenv("THREATFUSION_SESSION_SECRET", raising=False)
+    tok_ephemeral = sec_mod.issue_session_token("prod-lifecycle-key-0123456789abc")
+    assert sec_mod.verify_session_token(tok_ephemeral, "prod-lifecycle-key-0123456789abc") is True
+    # Simulate process restart generating fresh ephemeral secret
+    monkeypatch.setattr(sec_mod, "_EPHEMERAL_SESSION_SECRET", secrets.token_bytes(32))
+    assert sec_mod.verify_session_token(tok_ephemeral, "prod-lifecycle-key-0123456789abc") is False

@@ -15,6 +15,8 @@ from flask import Flask, Response, jsonify, request
 
 _RATE_LOCK = Lock()
 _RATE_BUCKETS: Dict[str, Deque[float]] = defaultdict(deque)
+_SESSION_LOCK = Lock()
+_REVOKED_SESSIONS: Dict[str, int] = {}
 _EPHEMERAL_SESSION_SECRET = secrets.token_bytes(32)
 _SESSION_COOKIE_NAME = "threatfusion_session"
 _WEAK_API_KEYS = {"changeme", "secret", "password", "test", "your-api-key", "api-key", "dev"}
@@ -94,6 +96,32 @@ def issue_session_token(configured_api_key: str) -> str:
     return f"{payload}.{sig}"
 
 
+def _prune_revoked_sessions(now: int) -> None:
+    if len(_REVOKED_SESSIONS) <= 2048:
+        expired = [k for k, exp in _REVOKED_SESSIONS.items() if exp < now]
+    else:
+        expired = [k for k, exp in _REVOKED_SESSIONS.items() if exp < now]
+    for k in expired:
+        _REVOKED_SESSIONS.pop(k, None)
+
+
+def revoke_session_token(token: Optional[str]) -> None:
+    """Server-side revoke a session cookie nonce so replay after logout or rotation is rejected."""
+    if not token or not isinstance(token, str):
+        return
+    parts = token.split(".")
+    if len(parts) != 4:
+        return
+    _, exp_s, nonce, _ = parts
+    if not (exp_s.isdigit() and len(nonce) == 32):
+        return
+    now = int(time.time())
+    exp = max(now, int(exp_s))
+    with _SESSION_LOCK:
+        _prune_revoked_sessions(now)
+        _REVOKED_SESSIONS[nonce] = exp
+
+
 def verify_session_token(token: Optional[str], configured_api_key: str) -> bool:
     if not token or not configured_api_key:
         return False
@@ -108,7 +136,13 @@ def verify_session_token(token: Optional[str], configured_api_key: str) -> bool:
     if not hmac.compare_digest(sig, expected):
         return False
     now = int(time.time())
-    return int(issued_s) <= now + 30 and now <= int(exp_s)
+    if not (int(issued_s) <= now + 30 and now <= int(exp_s)):
+        return False
+    with _SESSION_LOCK:
+        _prune_revoked_sessions(now)
+        if nonce in _REVOKED_SESSIONS:
+            return False
+    return True
 
 
 def _extract_request_api_key(explicit_key: Optional[str] = None) -> str:
@@ -209,6 +243,10 @@ def register_security_controls(app: Flask) -> None:
             if authed and method == "session" and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
                 if request.headers.get("X-Requested-With", "").strip() != "ThreatFusion":
                     return jsonify({"status": "error", "error": "Missing CSRF protection header."}), 403
+        elif path == "/api/auth/logout" and request.method == "POST":
+            if request.cookies.get(_SESSION_COOKIE_NAME) and not _extract_request_api_key():
+                if request.headers.get("X-Requested-With", "").strip() != "ThreatFusion":
+                    return jsonify({"status": "error", "error": "Missing CSRF protection header."}), 403
 
         # Sliding-window rate limiting (disabled during pytest TESTING mode unless explicitly enabled)
         if not app.config.get("TESTING", False) or _is_truthy(os.environ.get("THREATFUSION_TEST_RATE_LIMIT")):
@@ -288,6 +326,11 @@ def register_security_controls(app: Flask) -> None:
         if not provided or not hmac.compare_digest(provided, configured_key):
             return jsonify({"status": "error", "error": "Unauthorized: invalid or missing API key."}), 401
 
+        # Rotate / revoke any prior session cookie to prevent session fixation
+        prior_token = request.cookies.get(_SESSION_COOKIE_NAME)
+        if prior_token:
+            revoke_session_token(prior_token)
+
         ttl = _session_ttl_seconds()
         token = issue_session_token(configured_key)
         resp = jsonify({
@@ -310,7 +353,14 @@ def register_security_controls(app: Flask) -> None:
 
     @app.route("/api/auth/logout", methods=["POST"])
     def clear_auth_session():
-        """Clear the HttpOnly dashboard session cookie."""
+        """Revoke and clear the HttpOnly dashboard session cookie."""
+        revoke_session_token(request.cookies.get(_SESSION_COOKIE_NAME))
         resp = jsonify({"status": "ok", "authenticated": False})
-        resp.delete_cookie(_SESSION_COOKIE_NAME, path="/", samesite="Lax")
+        resp.delete_cookie(
+            _SESSION_COOKIE_NAME,
+            path="/",
+            samesite="Lax",
+            httponly=True,
+            secure=_is_https_request(),
+        )
         return resp, 200
