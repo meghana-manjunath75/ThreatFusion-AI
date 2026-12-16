@@ -66,6 +66,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         case 'TF_SCAN_URL': {
           const res = await evaluateUrlForTab(sanitized.url, sanitized.tabId, {
             includeExplanation: sanitized.includeExplanation,
+            forceRescan: sanitized.forceRescan,
             actionType: sanitized.actionType,
           });
           sendResponse({ ok: true, data: res });

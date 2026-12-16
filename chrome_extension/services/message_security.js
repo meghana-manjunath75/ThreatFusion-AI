@@ -165,6 +165,7 @@ function validateContentCallablePayload(msgType, message, sender, isTrustedExten
         url: message.url.trim(),
         tabId,
         includeExplanation: Boolean(message.includeExplanation),
+        forceRescan: Boolean(isTrustedExtensionPage && message.forceRescan),
         actionType,
       },
     };

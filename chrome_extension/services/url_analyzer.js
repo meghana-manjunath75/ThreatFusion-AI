@@ -32,7 +32,7 @@ export function normalizeUrl(rawUrl) {
   return parsed.toString();
 }
 
-export async function analyzeUrlWithCache(rawUrl, { includeExplanation = false } = {}) {
+export async function analyzeUrlWithCache(rawUrl, { includeExplanation = false, forceRescan = false } = {}) {
   if (!isScannableUrl(rawUrl)) {
     return {
       status: 'UNSUPPORTED',
@@ -45,25 +45,22 @@ export async function analyzeUrlWithCache(rawUrl, { includeExplanation = false }
 
   const normalized = normalizeUrl(rawUrl);
   const settings = await getSettings();
-  const cached = await getCachedUrlResult(normalized);
-  if (cached) {
-    return {
-      status: 'CACHED',
-      url: normalized,
-      ...cached,
-      fromCache: true,
-    };
-  }
-
-  const scanRes = await scanUrlBackend(normalized);
-  let explanation = null;
-  if (includeExplanation) {
-    try {
-      explanation = await explainUrlBackend(normalized);
-    } catch {
-      explanation = null;
+  if (!forceRescan) {
+    const cached = await getCachedUrlResult(normalized);
+    if (cached) {
+      return {
+        status: 'CACHED',
+        url: normalized,
+        ...cached,
+        fromCache: true,
+      };
     }
   }
+
+  const [scanRes, explanation] = await Promise.all([
+    scanUrlBackend(normalized),
+    includeExplanation ? explainUrlBackend(normalized).catch(() => null) : Promise.resolve(null),
+  ]);
 
   const fullResult = { ...scanRes, explanation };
   await setCachedUrlResult(normalized, fullResult, settings.cacheTtlMinutes || 30);

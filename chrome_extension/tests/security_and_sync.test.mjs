@@ -225,3 +225,21 @@ test('api_client never invokes fetch or sends X-API-Key to remote HTTP backendUr
     globalThis.chrome = origChrome;
   }
 });
+
+test('forceRescan is allowed for trusted popup/extension pages and stripped for content scripts', () => {
+  const popupMsg = authorizeAndValidateMessage(
+    { type: 'TF_SCAN_URL', url: 'https://example.com/', tabId: 5, forceRescan: true, actionType: 'popup_rescan' },
+    POPUP_SENDER,
+    EXT_ID
+  );
+  assert.equal(popupMsg.ok, true);
+  assert.equal(popupMsg.sanitized.forceRescan, true);
+
+  const contentMsg = authorizeAndValidateMessage(
+    { type: 'TF_SCAN_URL', url: 'https://example.com/', forceRescan: true, actionType: 'link_click' },
+    CONTENT_SCRIPT_SENDER,
+    EXT_ID
+  );
+  assert.equal(contentMsg.ok, true);
+  assert.equal(contentMsg.sanitized.forceRescan, false);
+});

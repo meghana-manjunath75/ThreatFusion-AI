@@ -54,7 +54,7 @@ export async function updateTabBadge(tabId, state) {
   }
 }
 
-export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanation = false, actionType = 'navigation' } = {}) {
+export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanation = false, forceRescan = false, actionType = 'navigation' } = {}) {
   const settings = await getSettings();
   if (!settings.protectionEnabled) {
     const disabled = { status: 'DISABLED', url: rawUrl, prediction: 'NOT_SCANNED', reasons: ['Browser protection is disabled in settings.'] };
@@ -139,7 +139,7 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
   }
 
   try {
-    const result = await analyzeUrlWithCache(rawUrl, { includeExplanation });
+    const result = await analyzeUrlWithCache(rawUrl, { includeExplanation, forceRescan });
     const mlDecision = assessMlBlockingDecision(result.url, result, settings);
     const isThreat = mlDecision.shouldBlock;
     const nowIso = new Date().toISOString();

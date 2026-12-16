@@ -248,3 +248,57 @@ test('rule_manager authoritative DNR lifecycle: sync, add, remove, strict, disab
   // Existing valid rules (hitv.app, castleapp.com) remain installed despite partial failure!
   assert.equal(status.customRuleCount, 2);
 });
+
+test('analyzeUrlWithCache bypasses tf_url_cache and hits /api/url/scan when forceRescan=true', async () => {
+  const store = {
+    tf_settings: { backendUrl: 'http://127.0.0.1:5000', cacheTtlMinutes: 30 },
+    tf_url_cache: {},
+  };
+  const calls = [];
+  const origChrome = globalThis.chrome;
+  const origFetch = globalThis.fetch;
+
+  globalThis.chrome = {
+    storage: {
+      local: {
+        async get(keys) {
+          if (typeof keys === 'string') return { [keys]: store[keys] };
+          return { ...store };
+        },
+        async set(obj) {
+          Object.assign(store, obj);
+        },
+      },
+    },
+  };
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, method: init?.method, body: init?.body });
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return { prediction: 'BENIGN', risk_score: 12.5, model_version: 'url_v2_lr', reasons: ['Safe'] };
+      },
+    };
+  };
+
+  try {
+    const { analyzeUrlWithCache } = await import('../services/url_analyzer.js');
+    const first = await analyzeUrlWithCache('https://example.com/');
+    assert.equal(first.fromCache, false);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'http://127.0.0.1:5000/api/url/scan');
+
+    const cached = await analyzeUrlWithCache('https://example.com/');
+    assert.equal(cached.fromCache, true);
+    assert.equal(calls.length, 1);
+
+    const rescanned = await analyzeUrlWithCache('https://example.com/', { forceRescan: true });
+    assert.equal(rescanned.fromCache, false);
+    assert.equal(rescanned.status, 'SCANNED');
+    assert.equal(calls.length, 2);
+  } finally {
+    globalThis.chrome = origChrome;
+    globalThis.fetch = origFetch;
+  }
+});

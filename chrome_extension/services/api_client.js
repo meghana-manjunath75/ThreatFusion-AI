@@ -45,10 +45,13 @@ export async function checkBackendHealth() {
 }
 
 export async function scanUrlBackend(url) {
-  return requestJson('/api/url/scan', {
+  console.log('[RESCAN] Sending URL scan request', { endpoint: '/api/url/scan', method: 'POST', url });
+  const data = await requestJson('/api/url/scan', {
     method: 'POST',
     body: { url },
   });
+  console.log('[RESCAN] Backend response received', { endpoint: '/api/url/scan', status: 200, prediction: data?.prediction, risk_score: data?.risk_score });
+  return data;
 }
 
 export async function explainUrlBackend(url) {
