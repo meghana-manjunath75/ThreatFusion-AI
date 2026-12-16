@@ -365,3 +365,123 @@ test('buildCustomBlockWarningUrl passes MALICIOUS, USER_CONFIGURED_BLOCKLIST, an
   assert.equal(parsed.searchParams.get('risk_score'), 'NOT_SCORED');
   assert.equal(parsed.searchParams.get('prediction'), 'BLOCKED');
 });
+
+test('evaluateUrlForTab never sends raw PHISHING telemetry for UNVERIFIED sites and preserves metadata in ML DNR rules', async () => {
+  const telemetryBodies = [];
+  const dnrRules = [];
+  const store = {
+    tf_settings: {
+      backendUrl: 'http://127.0.0.1:5000',
+      protectionEnabled: true,
+      strictMode: true,
+      urlScanningEnabled: true,
+      blockMaliciousLinks: true,
+      telemetryEnabled: true,
+      cacheTtlMinutes: 30,
+    },
+    tf_custom_blocklist: ['hitv.app', 'castleapp.com'],
+    tf_url_cache: {},
+    tf_scan_history: [],
+    tf_blocked_events: [],
+    tf_tab_status: {},
+  };
+
+  const origChrome = globalThis.chrome;
+  const origFetch = globalThis.fetch;
+  globalThis.chrome = {
+    runtime: { getURL: (rel) => `chrome-extension://testext/${rel}` },
+    action: { async setBadgeText() {}, async setBadgeBackgroundColor() {} },
+    storage: {
+      local: {
+        async get(keys) {
+          if (typeof keys === 'string') return { [keys]: store[keys] };
+          return { ...store };
+        },
+        async set(obj) {
+          Object.assign(store, obj);
+        },
+      },
+    },
+    declarativeNetRequest: {
+      async getDynamicRules() {
+        return dnrRules;
+      },
+      async updateDynamicRules({ removeRuleIds = [], addRules = [] }) {
+        for (const id of removeRuleIds) {
+          const idx = dnrRules.findIndex((r) => r.id === id);
+          if (idx >= 0) dnrRules.splice(idx, 1);
+        }
+        for (const r of addRules) dnrRules.push(r);
+      },
+    },
+  };
+
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.endsWith('/api/extension/telemetry')) {
+      telemetryBodies.push(JSON.parse(init.body));
+      return { ok: true, status: 201, async json() { return { status: 'recorded' }; } };
+    }
+    const reqUrl = JSON.parse(init.body).url;
+    if (reqUrl.includes('unverified-probe')) {
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            verified: true,
+            classification: 'UNVERIFIED',
+            prediction: 'PHISHING',
+            risk_score: 96.4,
+            block_source: null,
+            should_block: false,
+            should_warn: true,
+            threat_intelligence: { available: true, matched: false, status: 'NO_THREAT_RECORDS' },
+            model_version: 'url_v2_lr',
+            reasons: ['Lexical character distribution matches phishing patterns'],
+          };
+        },
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return {
+          verified: true,
+          classification: 'MALICIOUS',
+          prediction: 'PHISHING',
+          risk_score: 100.0,
+          block_source: 'ML_AND_THREAT_INTEL',
+          should_block: true,
+          should_warn: false,
+          threat_intelligence: { available: true, matched: true, status: 'MATCHED_THREAT' },
+          model_version: 'url_v2_lr',
+          reasons: ['Confirmed malicious destination'],
+        };
+      },
+    };
+  };
+
+  try {
+    const { evaluateUrlForTab } = await import('../background/protection_manager.js');
+    const unv = await evaluateUrlForTab('https://unverified-probe.org/', 11, { forceRescan: true });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(unv.classification, 'UNVERIFIED');
+    assert.equal(unv.isThreat, false);
+    assert.equal(telemetryBodies[0].prediction, 'UNVERIFIED');
+
+    const mal = await evaluateUrlForTab('http://192.168.1.20/paypal-login/verify', 12, { forceRescan: true });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(mal.classification, 'MALICIOUS');
+    assert.equal(mal.isThreat, true);
+    assert.equal(telemetryBodies[1].prediction, 'PHISHING');
+    assert.equal(dnrRules.length, 1);
+    const redirectParams = new URL(dnrRules[0].action.redirect.url).searchParams;
+    assert.equal(redirectParams.get('classification'), 'MALICIOUS');
+    assert.equal(redirectParams.get('block_source'), 'ML_AND_THREAT_INTEL');
+  } finally {
+    globalThis.chrome = origChrome;
+    globalThis.fetch = origFetch;
+  }
+});

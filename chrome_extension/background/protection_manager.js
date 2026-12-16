@@ -204,7 +204,8 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
           url: result.url,
           category: actionType,
           action: isThreat ? 'detected_threat' : 'allowed',
-          prediction: result.prediction,
+          // Never send raw PHISHING on unconfirmed UNVERIFIED/SUSPICIOUS scans; record the verified six-state verdict.
+          prediction: isThreat ? result.prediction : record.classification,
           risk_score: record.risk_score ?? 0,
           model_version: result.model_version,
         }).catch(() => {});

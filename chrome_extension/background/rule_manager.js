@@ -226,11 +226,14 @@ export function installDynamicBlockRule(targetUrl, metadata = {}) {
       ? existingMatch.id
       : allocateDeterministicRuleId(targetUrl, ML_THREAT_RULE_ID_MIN, ML_THREAT_RULE_ID_MAX, usedIds);
 
+    const hasNumericRisk = typeof metadata.risk_score === 'number' && Number.isFinite(metadata.risk_score);
     const warningParams = new URLSearchParams({
       url: targetUrl,
       source: 'ml_classifier',
+      classification: metadata.classification || 'MALICIOUS',
+      block_source: metadata.block_source || 'ML_CLASSIFIER',
       prediction: metadata.prediction || 'PHISHING',
-      risk_score: String(metadata.risk_score ?? 0),
+      risk_score: hasNumericRisk ? String(metadata.risk_score) : 'NOT_SCORED',
       model_version: metadata.model_version || 'url_v2_lr',
       reasons: JSON.stringify((metadata.reasons || []).slice(0, 5)),
       timestamp: metadata.timestamp || new Date().toISOString(),
