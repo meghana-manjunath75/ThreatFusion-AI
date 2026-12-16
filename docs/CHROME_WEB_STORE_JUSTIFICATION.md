@@ -32,8 +32,18 @@ For internal SOC / enterprise pilots without public Chrome Web Store review:
 2. Deploy Chrome's `ExtensionInstallForcelist` policy pointing to the internal extension ID and update URL.
 3. Configure the backend `.env` with `THREATFUSION_ALLOWED_EXTENSION_IDS=<published_or_enterprise_extension_id>` and `THREATFUSION_API_KEY`.
 
-### C. Manual Developer Installation (`Load unpacked`)
-1. Open Google Chrome and navigate to `chrome://extensions/`.
-2. Enable **Developer mode** in the top-right corner.
-3. Click **Load unpacked** and select either the repository's `chrome_extension/` directory or an extracted copy of `dist/threatfusion-extension-v1.0.0.zip`.
-4. Copy the resulting Extension ID into `THREATFUSION_ALLOWED_EXTENSION_IDS` if connecting to a production-mode backend.
+### C. Manual GUI Developer Installation (`Load unpacked`)
+1. Extract `dist/threatfusion-extension-v1.0.0.zip` into a persistent local directory (e.g. `C:\ThreatFusion\extension\`).
+2. Open Google Chrome and navigate to `chrome://extensions/`.
+3. Enable **Developer mode** (top-right toggle).
+4. Click **Load unpacked** (native OS folder dialog — requires interactive desktop user confirmation) and select the extracted folder containing `manifest.json`.
+5. Confirm the **ThreatFusion AI** card appears enabled with status **Service worker** active and copy its Extension ID into backend `THREATFUSION_ALLOWED_EXTENSION_IDS`.
+6. Restart Chrome completely and confirm `chrome://extensions/` still lists the extension enabled, then navigate to `https://hitv.app/` (must redirect to `warning/warning.html`) and `https://www.google.com/` (must load normally).
+
+## 4. Chrome Web Store & Enterprise Release Checklist
+- [x] Release archive built cleanly from committed source (`python scripts/package_extension.py`).
+- [x] Dev-only test scripts, `.env` secrets, and docs excluded from `dist/threatfusion-extension-v1.0.0.zip` (`27` files).
+- [x] Broad `http://*/*` + `https://*/*` + `declarativeNetRequest` redirect behavior documented with justification.
+- [x] Warning interstitial (`warning/warning.html`) and Strict Mode regression verified in Chrome 159 via CDP `Extensions.loadUnpacked`.
+- [ ] Manual interactive desktop GUI **Load unpacked** confirmation (cannot run headless due to Win32 native folder picker).
+- [ ] Chrome Web Store developer submission / enterprise `.crx` signing and `ExtensionInstallForcelist` policy push.

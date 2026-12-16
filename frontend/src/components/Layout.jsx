@@ -6,7 +6,10 @@ import {
   Globe,
   History,
   Info,
+  KeyRound,
   LayoutDashboard,
+  Lock,
+  LogOut,
   Mail,
   Menu,
   Moon,
@@ -21,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import heroBanner from '../assets/hero-banner.jpg';
+import { useAuth } from '../context/AuthContext';
 import { useScanHistory } from '../context/ScanHistoryContext';
 import { useTheme } from '../context/ThemeContext';
 import ThemeCustomizerModal from './ThemeCustomizerModal';
@@ -43,6 +47,7 @@ export default function Layout({ activePage, onNavigate, children }) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [customizerOpen, setCustomizerOpen] = useState(false);
   const { health, refreshHealth } = useScanHistory();
+  const { authRequired, authenticated, error: authError, openAuthModal, logout } = useAuth();
   const { theme, toggleMode } = useTheme();
 
   const statusClass =
@@ -91,6 +96,33 @@ export default function Layout({ activePage, onNavigate, children }) {
                 <span>{statusText}</span>
                 <RefreshCw size={12} />
               </button>
+
+              {authRequired && (
+                authenticated ? (
+                  <button
+                    id="dashboardAuthLogoutBtn"
+                    type="button"
+                    className="hero-pill-btn status-healthy"
+                    onClick={logout}
+                    title="Signed in via HttpOnly session — click to sign out"
+                  >
+                    <Lock size={13} />
+                    <span>Session Active</span>
+                    <LogOut size={12} />
+                  </button>
+                ) : (
+                  <button
+                    id="dashboardAuthOpenBtn"
+                    type="button"
+                    className="hero-pill-btn status-degraded"
+                    onClick={openAuthModal}
+                    title="Authenticate with backend API key"
+                  >
+                    <KeyRound size={13} />
+                    <span>Sign In</span>
+                  </button>
+                )
+              )}
 
               <button
                 type="button"
@@ -163,6 +195,41 @@ export default function Layout({ activePage, onNavigate, children }) {
 
       {/* 3. MAIN CONTENT */}
       <main className="main-content">
+        {authRequired && !authenticated && (
+          <div
+            id="dashboardAuthBanner"
+            role="alert"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 12,
+              padding: '12px 16px',
+              marginBottom: 16,
+              borderRadius: 10,
+              border: '1px solid var(--status-warn)',
+              background: 'rgba(245, 158, 11, 0.12)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}>
+              <KeyRound size={16} />
+              <span>
+                <strong>Authentication Required:</strong>{' '}
+                {authError || 'Sign in with the configured backend API key to access protected SOC endpoints, scans, and live streams.'}
+              </span>
+            </div>
+            <button
+              id="dashboardBannerSignInBtn"
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={openAuthModal}
+            >
+              Sign In with API Key
+            </button>
+          </div>
+        )}
         <motion.div
           key={activePage}
           initial={{ opacity: 0, y: 6 }}

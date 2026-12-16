@@ -1,8 +1,10 @@
 import React, { Suspense, lazy, useState } from 'react';
+import AuthModal from './components/AuthModal';
 import CopilotWidget from './components/CopilotWidget';
 import Layout from './components/Layout';
 import PageSkeleton from './components/PageSkeleton';
 import ToastContainer from './components/ToastContainer';
+import { AuthProvider } from './context/AuthContext';
 import { ScanHistoryProvider } from './context/ScanHistoryContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
@@ -54,13 +56,16 @@ export default function App() {
   return (
     <ThemeProvider>
       <ToastProvider>
-        <ScanHistoryProvider>
-          <Layout activePage={activePage} onNavigate={setActivePage}>
-            <Suspense fallback={<PageSkeleton />}>{renderPage()}</Suspense>
-          </Layout>
-          <CopilotWidget />
-          <ToastContainer />
-        </ScanHistoryProvider>
+        <AuthProvider>
+          <ScanHistoryProvider>
+            <Layout activePage={activePage} onNavigate={setActivePage}>
+              <Suspense fallback={<PageSkeleton />}>{renderPage()}</Suspense>
+            </Layout>
+            <AuthModal />
+            <CopilotWidget />
+            <ToastContainer />
+          </ScanHistoryProvider>
+        </AuthProvider>
       </ToastProvider>
     </ThemeProvider>
   );

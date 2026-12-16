@@ -188,3 +188,75 @@ def test_websocket_production_async_mode_and_extension_cors(monkeypatch):
 
     monkeypatch.setenv("THREATFUSION_ENV", "development")
     assert ws_mod._resolve_async_mode() == "threading"
+
+
+def test_session_cookie_auth_csrf_and_socketio_rejection(monkeypatch):
+    monkeypatch.setenv("THREATFUSION_ENV", "production")
+    monkeypatch.setenv("THREATFUSION_API_KEY", "prod-session-key-0123456789abcdef")
+    monkeypatch.setenv("THREATFUSION_CORS_ORIGINS", "https://soc.example.com")
+    monkeypatch.setenv("THREATFUSION_TRUST_PROXY", "true")
+
+    app = _make_min_app(testing=True)
+
+    @app.route("/api/protected/mutate", methods=["POST"])
+    def mutate():
+        return jsonify({"mutated": True}), 200
+
+    with app.test_client() as client:
+        # Unauthenticated status
+        r_status = client.get("/api/auth/status")
+        assert r_status.status_code == 200
+        assert r_status.get_json() == {"auth_required": True, "authenticated": False, "method": "none"}
+
+        # Wrong API key rejected
+        r_bad = client.post(
+            "/api/auth/session",
+            headers={"X-API-Key": "wrong-key"},
+            base_url="https://soc.example.com",
+        )
+        assert r_bad.status_code == 401
+
+        # Valid API key issues HttpOnly SameSite=Lax Secure session cookie
+        r_ok = client.post(
+            "/api/auth/session",
+            headers={
+                "X-API-Key": "prod-session-key-0123456789abcdef",
+                "Origin": "https://soc.example.com",
+                "X-Forwarded-Proto": "https",
+            },
+            base_url="https://soc.example.com",
+        )
+        assert r_ok.status_code == 200
+        assert r_ok.get_json()["authenticated"] is True
+        set_cookie = r_ok.headers.get("Set-Cookie", "")
+        assert "HttpOnly" in set_cookie
+        assert "SameSite=Lax" in set_cookie
+        assert "prod-session-key-0123456789abcdef" not in set_cookie
+        assert r_ok.headers.get("Access-Control-Allow-Credentials") == "true"
+
+        # Protected GET works via session cookie alone
+        r_ov = client.get("/api/intelligence/overview", base_url="https://soc.example.com")
+        assert r_ov.status_code == 200
+
+        # Cookie-authenticated mutating POST requires X-Requested-With CSRF header
+        r_no_csrf = client.post("/api/protected/mutate", base_url="https://soc.example.com")
+        assert r_no_csrf.status_code == 403
+        r_with_csrf = client.post(
+            "/api/protected/mutate",
+            headers={"X-Requested-With": "ThreatFusion"},
+            base_url="https://soc.example.com",
+        )
+        assert r_with_csrf.status_code == 200
+
+        # Logout clears session
+        r_out = client.post("/api/auth/logout", base_url="https://soc.example.com")
+        assert r_out.status_code == 200
+        assert client.get("/api/intelligence/overview", base_url="https://soc.example.com").status_code == 401
+
+    # Socket.IO connect guard: reject unauthenticated, accept valid key/session
+    from integration.monitoring.websocket_manager import _handle_socketio_connect
+
+    with app.test_request_context("/socket.io/"):
+        assert _handle_socketio_connect(None) is False
+        assert _handle_socketio_connect({"api_key": "wrong-key"}) is False
+        assert _handle_socketio_connect({"api_key": "prod-session-key-0123456789abcdef"}) is True

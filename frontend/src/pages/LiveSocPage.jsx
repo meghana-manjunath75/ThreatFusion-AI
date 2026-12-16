@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { io } from 'socket.io-client';
 import { AlertCircle, Radio, RefreshCw, ShieldAlert } from 'lucide-react';
 import { fetchIntelligenceOverview, fetchMonitoringFeed } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 
 function deriveSeverity(evt) {
   if (evt.severity) return evt.severity;
@@ -20,6 +21,7 @@ const SEVERITY_BADGE = {
 };
 
 export default function LiveSocPage() {
+  const { authenticated, authRequired } = useAuth();
   const [events, setEvents] = useState([]);
   const [overview, setOverview] = useState(null);
   const [moduleFilter, setModuleFilter] = useState('all');
@@ -47,16 +49,26 @@ export default function LiveSocPage() {
 
   useEffect(() => {
     loadFeed();
-  }, [loadFeed]);
+  }, [loadFeed, authenticated]);
 
   useEffect(() => {
+    if (authRequired && !authenticated) {
+      setConnected(false);
+      return undefined;
+    }
+
     const socket = io('/', {
       path: '/socket.io',
       transports: ['websocket', 'polling'],
+      withCredentials: true,
     });
 
     socket.on('connect', () => setConnected(true));
     socket.on('disconnect', () => setConnected(false));
+    socket.on('connect_error', (err) => {
+      setConnected(false);
+      setError(err?.message ? `Live SOC stream connection error: ${err.message}` : 'Live SOC WebSocket authentication failed.');
+    });
 
     socket.on('soc:new_scan', (payload) => {
       if (!payload) return;
@@ -73,7 +85,7 @@ export default function LiveSocPage() {
     return () => {
       socket.disconnect();
     };
-  }, [moduleFilter, severityFilter, loadFeed]);
+  }, [moduleFilter, severityFilter, loadFeed, authRequired, authenticated]);
 
   const threatCount = useMemo(
     () =>

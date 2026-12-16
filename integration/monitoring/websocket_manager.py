@@ -57,6 +57,18 @@ def init_socketio(app: Flask) -> SocketIO:
     return socketio
 
 
+@socketio.on("connect")
+def _handle_socketio_connect(auth=None):
+    """Require valid session cookie or X-API-Key when backend authentication is enabled."""
+    from integration.security import evaluate_request_auth
+
+    explicit_key = auth.get("api_key") if isinstance(auth, dict) else None
+    authed, _method, require_auth = evaluate_request_auth(explicit_key=explicit_key)
+    if require_auth and not authed:
+        return False
+    return True
+
+
 def broadcast_soc_event(event_name: str, payload: Dict[str, Any]) -> None:
     """Safely emit a real-time SOC event to connected dashboard clients."""
     try:
