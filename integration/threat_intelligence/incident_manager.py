@@ -46,14 +46,25 @@ def process_scan_for_intelligence(
 
     existing_events = db.list_scan_events(limit=250)
     events_by_id = {e["event_id"]: e for e in existing_events}
+    incidents_by_id = {inc["incident_id"]: inc for inc in db.list_incidents(limit=100)}
+    inactive_statuses = {"RESOLVED", "FALSE_POSITIVE", "CLOSED", "BENIGN"}
+
+    def _is_active_threat_incident(inc_id: str | None) -> bool:
+        if not inc_id:
+            return False
+        inc = incidents_by_id.get(inc_id) or db.get_incident(inc_id)
+        if not inc or str(inc.get("status", "")).upper() in inactive_statuses:
+            return False
+        return any(bool((events_by_id.get(eid) or {}).get("is_threat")) for eid in (inc.get("event_ids") or []))
+
     matches = find_indicator_matches(event, existing_events)
     confirmed_matches = [m for m in matches if m["relationship_type"] == "CONFIRMED"]
     threat_confirmed_matches = [
         m
         for m in confirmed_matches
         if event["is_threat"]
-        or bool(m.get("existing_incident_id"))
         or bool((events_by_id.get(m.get("source_event_id")) or {}).get("is_threat"))
+        or _is_active_threat_incident(m.get("existing_incident_id"))
     ]
     cross_module_confirmed = sum(1 for m in threat_confirmed_matches if m["cross_module"])
 

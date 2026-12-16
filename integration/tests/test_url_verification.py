@@ -142,3 +142,101 @@ def test_url_verify_error_responses(client):
     assert client.post("/api/url/verify", data="not json", content_type="text/plain").status_code == 400
     assert client.post("/api/url/verify", json={}).status_code == 400
     assert client.post("/api/url/verify", json={"url": "javascript:alert(1)"}).status_code == 400
+
+
+def test_legacy_benign_incident_does_not_mark_google_suspicious_or_matched_threat(client):
+    from integration.storage import db
+
+    benign_event = {
+        "event_id": "EVT-LEGACYBENIGN1",
+        "timestamp": "2026-12-16T09:00:00+00:00",
+        "module": "url",
+        "prediction": "BENIGN",
+        "attack_type": None,
+        "risk_score": 37.01,
+        "confidence": 0.6299,
+        "model_version": "url_v2_lr",
+        "is_threat": False,
+        "summary": "URL scan (https://www.google.com/) -> BENIGN (risk 37.0/100)",
+        "indicators": [
+            {"type": "url", "value": "https://www.google.com/"},
+            {"type": "domain", "value": "google.com"},
+        ],
+        "explainability": None,
+        "incident_id": "INC-LEGACYBENIGN",
+    }
+    db.save_scan_event(benign_event)
+    db.save_incident(
+        {
+            "incident_id": "INC-LEGACYBENIGN",
+            "title": "URL Threat Detection (BENIGN)",
+            "severity": "MEDIUM",
+            "risk_score": 37.01,
+            "status": "OPEN",
+            "created_at": "2026-12-16T09:00:00+00:00",
+            "updated_at": "2026-12-16T09:00:00+00:00",
+            "summary": "Legacy benign incident with zero threat events.",
+            "scoring_methodology": "test",
+            "evidence": ["BENIGN scan"],
+            "event_ids": ["EVT-LEGACYBENIGN1"],
+            "indicators": [
+                {"type": "url", "value": "https://www.google.com/"},
+                {"type": "domain", "value": "google.com"},
+            ],
+        }
+    )
+
+    resp = client.post("/api/url/verify", json={"url": "https://www.google.com/", "strict_mode": True})
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["prediction"] == "BENIGN"
+    assert data["classification"] == "SAFE"
+    assert data["state"] == "SAFE"
+    assert data["should_block"] is False
+    assert data["should_warn"] is False
+    assert data["threat_intelligence"]["available"] is True
+    assert data["threat_intelligence"]["matched"] is False
+    assert data["threat_intelligence"]["threat_matches"] == 0
+    assert data["threat_intelligence"]["incident_ids"] == []
+    assert data["threat_intelligence"]["status"] == "NO_THREAT_RECORDS"
+
+    # Genuine threat event + incident must still produce matched=True, threat_matches >= 1, MATCHED_THREAT
+    threat_ev = {
+        "event_id": "EVT-REAL_THREAT1",
+        "timestamp": "2026-12-16T09:05:00+00:00",
+        "module": "url",
+        "prediction": "PHISHING",
+        "attack_type": "URL_PHISHING",
+        "risk_score": 92.5,
+        "confidence": 0.925,
+        "model_version": "url_v2_lr",
+        "is_threat": True,
+        "summary": "URL scan (https://evil-ti-domain.test/) -> PHISHING",
+        "indicators": [{"type": "domain", "value": "evil-ti-domain.test"}],
+        "explainability": None,
+        "incident_id": "INC-REAL_THREAT1",
+    }
+    db.save_scan_event(threat_ev)
+    db.save_incident(
+        {
+            "incident_id": "INC-REAL_THREAT1",
+            "title": "URL Threat Detection (PHISHING)",
+            "severity": "CRITICAL",
+            "risk_score": 92.5,
+            "status": "OPEN",
+            "created_at": "2026-12-16T09:05:00+00:00",
+            "updated_at": "2026-12-16T09:05:00+00:00",
+            "summary": "Confirmed phishing event.",
+            "scoring_methodology": "test",
+            "evidence": ["PHISHING"],
+            "event_ids": ["EVT-REAL_THREAT1"],
+            "indicators": [{"type": "domain", "value": "evil-ti-domain.test"}],
+        }
+    )
+    t_resp = client.post("/api/url/verify", json={"url": "https://sub.evil-ti-domain.test/"})
+    assert t_resp.status_code == 200
+    t_data = t_resp.get_json()
+    assert t_data["threat_intelligence"]["matched"] is True
+    assert t_data["threat_intelligence"]["threat_matches"] >= 1
+    assert "INC-REAL_THREAT1" in t_data["threat_intelligence"]["incident_ids"]
+    assert t_data["threat_intelligence"]["status"] == "MATCHED_THREAT"

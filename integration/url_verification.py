@@ -236,6 +236,20 @@ def _extract_lexical_signals(normalized_url: str, hostname: str) -> Dict[str, An
     }
 
 
+def _indicator_matches_target(ind: Dict[str, Any], normalized_url: str, hostname: str) -> bool:
+    """Return True only when an indicator specifically matches the URL, hostname, or domain."""
+    val = str((ind or {}).get("value", "")).strip().lower().rstrip(".")
+    itype = str((ind or {}).get("type", "")).strip().lower()
+    if not val:
+        return False
+    norm_lower = normalized_url.lower()
+    if val == norm_lower or val == hostname:
+        return True
+    if itype == "domain" and hostname.endswith(f".{val}"):
+        return True
+    return False
+
+
 def _lookup_threat_intelligence(normalized_url: str, hostname: str) -> Dict[str, Any]:
     """Check stored ThreatFusion threat intelligence & incidents (never treats missing TI as safe)."""
     try:
@@ -250,41 +264,81 @@ def _lookup_threat_intelligence(normalized_url: str, hostname: str) -> Dict[str,
             "status": "UNAVAILABLE",
         }
 
-    threat_event_matches = 0
+    events_by_id = {ev["event_id"]: ev for ev in events if ev.get("event_id")}
+    incidents_by_id = {inc["incident_id"]: inc for inc in incidents if inc.get("incident_id")}
+    inactive_statuses = {"RESOLVED", "FALSE_POSITIVE", "CLOSED", "BENIGN"}
+
+    matched_threat_event_ids = set()
     matched_incidents: List[str] = []
     seen_inc = set()
 
     for ev in events:
         if not ev.get("is_threat"):
             continue
-        inds = ev.get("indicators") or []
-        for ind in inds:
-            val = str(ind.get("value", "")).lower()
-            if val and (val == hostname or val == normalized_url.lower() or val.endswith(f".{hostname}")):
-                threat_event_matches += 1
-                inc_id = ev.get("incident_id")
-                if inc_id and inc_id not in seen_inc:
-                    seen_inc.add(inc_id)
-                    matched_incidents.append(inc_id)
-                break
+        ev_inc_id = ev.get("incident_id")
+        if ev_inc_id:
+            ev_inc = incidents_by_id.get(ev_inc_id)
+            if ev_inc and str(ev_inc.get("status", "")).upper() in inactive_statuses:
+                continue
+        if any(_indicator_matches_target(ind, normalized_url, hostname) for ind in (ev.get("indicators") or [])):
+            if ev.get("event_id"):
+                matched_threat_event_ids.add(ev["event_id"])
+            if ev_inc_id and ev_inc_id not in seen_inc:
+                seen_inc.add(ev_inc_id)
+                matched_incidents.append(ev_inc_id)
+
+    # Fetch threat status for any incident-linked events outside the top-250 slice
+    missing_event_ids: List[str] = []
+    for inc in incidents:
+        if str(inc.get("status", "")).upper() in inactive_statuses:
+            continue
+        for eid in inc.get("event_ids") or []:
+            if eid not in events_by_id and eid not in missing_event_ids:
+                missing_event_ids.append(eid)
+
+    extra_threat_by_id: Dict[str, bool] = {}
+    if missing_event_ids:
+        try:
+            with db.get_connection() as conn:
+                placeholders = ",".join("?" for _ in missing_event_ids)
+                rows = conn.execute(
+                    f"SELECT event_id, is_threat FROM scan_events WHERE event_id IN ({placeholders})",
+                    missing_event_ids,
+                ).fetchall()
+                extra_threat_by_id = {r["event_id"]: bool(r["is_threat"]) for r in rows}
+        except Exception:
+            extra_threat_by_id = {}
 
     for inc in incidents:
         inc_id = inc.get("incident_id")
-        if not inc_id or inc_id in seen_inc:
+        if not inc_id:
             continue
-        for ind in inc.get("indicators") or []:
-            val = str(ind.get("value", "")).lower()
-            if val and (val == hostname or val == normalized_url.lower()):
+        if str(inc.get("status", "")).upper() in inactive_statuses:
+            continue
+        inc_event_ids = inc.get("event_ids") or []
+        inc_threat_eids = [
+            eid
+            for eid in inc_event_ids
+            if (events_by_id.get(eid) or {}).get("is_threat") or extra_threat_by_id.get(eid, False)
+        ]
+        # Ignore legacy incidents created from benign scans with zero confirmed threat events
+        if not inc_threat_eids:
+            continue
+        if any(_indicator_matches_target(ind, normalized_url, hostname) for ind in (inc.get("indicators") or [])):
+            matched_threat_event_ids.update(inc_threat_eids)
+            if inc_id not in seen_inc:
                 seen_inc.add(inc_id)
                 matched_incidents.append(inc_id)
-                break
+
+    threat_event_matches = len(matched_threat_event_ids)
+    has_confirmed_match = threat_event_matches > 0
 
     return {
         "available": True,
-        "matched": threat_event_matches > 0 or len(matched_incidents) > 0,
+        "matched": has_confirmed_match,
         "threat_matches": threat_event_matches,
-        "incident_ids": matched_incidents[:10],
-        "status": "MATCHED_THREAT" if (threat_event_matches > 0 or matched_incidents) else "NO_THREAT_RECORDS",
+        "incident_ids": matched_incidents[:10] if has_confirmed_match else [],
+        "status": "MATCHED_THREAT" if has_confirmed_match else "NO_THREAT_RECORDS",
     }
 
 
