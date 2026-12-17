@@ -183,31 +183,31 @@ export default function ThreatIntelligencePage() {
 
       {/* KPI Cards */}
       <div className="grid-4">
-        <div className="card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="card kpi-card">
+          <div className="kpi-head">
             <span className="kpi-label">Total Events</span>
-            <Shield size={16} color="var(--accent-primary)" />
+            <span className="kpi-icon-box"><Shield size={16} color="var(--accent-primary)" /></span>
           </div>
           <div className="kpi-value">{overview?.total_events ?? 0}</div>
         </div>
-        <div className="card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="card kpi-card">
+          <div className="kpi-head">
             <span className="kpi-label">Correlated Incidents</span>
-            <ShieldAlert size={16} color="var(--status-warn)" />
+            <span className="kpi-icon-box"><ShieldAlert size={16} color="var(--status-warn)" /></span>
           </div>
           <div className="kpi-value">{overview?.total_incidents ?? 0}</div>
         </div>
-        <div className="card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="card kpi-card">
+          <div className="kpi-head">
             <span className="kpi-label">High / Critical</span>
-            <AlertTriangle size={16} color="var(--status-danger)" />
+            <span className="kpi-icon-box"><AlertTriangle size={16} color="var(--status-danger)" /></span>
           </div>
           <div className="kpi-value" style={{ color: 'var(--status-danger)' }}>{highCriticalCount}</div>
         </div>
-        <div className="card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="card kpi-card">
+          <div className="kpi-head">
             <span className="kpi-label">Tracked Indicators</span>
-            <Link2 size={16} color="var(--accent-secondary)" />
+            <span className="kpi-icon-box"><Link2 size={16} color="var(--accent-secondary)" /></span>
           </div>
           <div className="kpi-value">{overview?.total_indicators ?? 0}</div>
         </div>
@@ -298,10 +298,12 @@ export default function ThreatIntelligencePage() {
                       textAlign: 'left',
                       padding: '14px 18px',
                       border: 'none',
+                      borderLeft: isSelected ? '3px solid var(--accent-primary)' : '3px solid transparent',
                       borderBottom: '1px solid var(--border-color)',
-                      background: isSelected ? 'var(--bg-subtle)' : 'transparent',
+                      background: isSelected ? 'color-mix(in srgb, var(--accent-primary) 8%, transparent)' : 'transparent',
                       cursor: 'pointer',
                       display: 'block',
+                      transition: 'background-color 0.15s ease',
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>

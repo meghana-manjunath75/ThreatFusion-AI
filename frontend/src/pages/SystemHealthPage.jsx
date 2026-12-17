@@ -17,7 +17,7 @@ export default function SystemHealthPage() {
       <div className="card">
         <div className="card-title">
           <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-            <Server size={18} color="#3b82f6" />
+            <Server size={18} color="var(--accent-primary)" />
             Unified Flask Backend Health (GET /api/health)
           </span>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
@@ -53,9 +53,9 @@ export default function SystemHealthPage() {
               <div className="card-title">
                 <span>{mod.title}</span>
                 {available ? (
-                  <CheckCircle2 size={18} color="#10b981" />
+                  <CheckCircle2 size={18} color="var(--status-safe)" />
                 ) : (
-                  <Activity size={18} color="#ef4444" />
+                  <Activity size={18} color="var(--status-danger)" />
                 )}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
@@ -74,7 +74,7 @@ export default function SystemHealthPage() {
                   <span className="mono-text">{mod.endpoint}</span>
                 </div>
                 {info?.error && (
-                  <div style={{ fontSize: 12, color: '#fca5a5', marginTop: 4 }}>{info.error}</div>
+                  <div style={{ fontSize: 12, color: 'var(--status-danger)', marginTop: 4 }}>{info.error}</div>
                 )}
               </div>
             </div>

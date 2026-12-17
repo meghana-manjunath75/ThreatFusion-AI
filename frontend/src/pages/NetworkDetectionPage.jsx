@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, FileSpreadsheet, Loader2, Network, Play, RotateCcw, Upload, Wand2 } from 'lucide-react';
 import ExplainableAIPanel from '../components/ExplainableAIPanel';
+import ScanPipelineVisualizer from '../components/ScanPipelineVisualizer';
 import ScanResultCard from '../components/ScanResultCard';
 import { isThreatPrediction, useScanHistory } from '../context/ScanHistoryContext';
 import { useToast } from '../context/ToastContext';
@@ -292,12 +293,22 @@ export default function NetworkDetectionPage() {
         )}
       </div>
 
-      <ScanResultCard
-        result={result}
-        timestamp={scannedAt}
-        noMarginTop
-        emptyMessage="Provide a 32-feature network flow JSON or CSV on the left and click Scan Network to view intrusion analysis."
-      />
+      {loading ? (
+        <ScanPipelineVisualizer
+          mode="network"
+          targetPreview={mode === 'csv' && csvFile ? csvFile.name : 'CIC-IDS2017 Flow JSON'}
+          uploadPct={uploadPct}
+          endpoint={mode === 'csv' ? '/api/network/scan-csv' : '/api/network/scan'}
+        />
+      ) : (
+        <ScanResultCard
+          result={result}
+          error={error}
+          timestamp={scannedAt}
+          noMarginTop
+          emptyMessage="Provide a 32-feature network flow JSON or CSV on the left and click Scan Network to view intrusion analysis."
+        />
+      )}
       </div>
 
       <ExplainableAIPanel explanation={explanation} />

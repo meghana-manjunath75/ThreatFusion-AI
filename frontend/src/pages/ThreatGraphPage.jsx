@@ -8,17 +8,20 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { AlertCircle, RefreshCw, Share2 } from 'lucide-react';
+import { useTheme } from '../context/ThemeContext';
 import { fetchThreatGraph } from '../services/api';
 
 const NODE_COLORS = {
-  incident: { bg: '#ef4444', border: '#b91c1c', text: '#ffffff' },
-  email: { bg: '#6366f1', border: '#4338ca', text: '#ffffff' },
-  url: { bg: '#0ea5e9', border: '#0369a1', text: '#ffffff' },
-  network: { bg: '#8b5cf6', border: '#6d28d9', text: '#ffffff' },
-  indicator: { bg: '#f59e0b', border: '#b45309', text: '#111827' },
+  incident: { bg: '#dc2626', border: '#991b1b', text: '#ffffff' },
+  email: { bg: '#4f46e5', border: '#3730a3', text: '#ffffff' },
+  url: { bg: '#0284c7', border: '#0369a1', text: '#ffffff' },
+  network: { bg: '#7c3aed', border: '#5b21b6', text: '#ffffff' },
+  indicator: { bg: '#d97706', border: '#92400e', text: '#ffffff' },
 };
 
 export default function ThreatGraphPage() {
+  const { theme } = useTheme();
+  const isDark = theme.mode === 'dark';
   const [graphData, setGraphData] = useState({ nodes: [], edges: [], timeline: [] });
   const [moduleFilter, setModuleFilter] = useState('all');
   const [severityFilter, setSeverityFilter] = useState('all');
@@ -78,12 +81,13 @@ export default function ThreatGraphPage() {
       animated: e.relationship === 'CONFIRMED_MATCH',
       markerEnd: { type: MarkerType.ArrowClosed },
       style: {
-        stroke: e.relationship === 'CONFIRMED_MATCH' ? '#ef4444' : '#64748b',
+        stroke: e.relationship === 'CONFIRMED_MATCH' ? '#ef4444' : isDark ? '#94a3b8' : '#475569',
         strokeWidth: 2,
       },
-      labelStyle: { fontSize: 10, fill: '#64748b' },
+      labelStyle: { fontSize: 10, fill: isDark ? '#cbd5e1' : '#334155', fontWeight: 600 },
+      labelBgStyle: { fill: isDark ? '#0f172a' : '#ffffff', fillOpacity: 0.85 },
     }));
-  }, [graphData.edges]);
+  }, [graphData.edges, isDark]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -138,7 +142,23 @@ export default function ThreatGraphPage() {
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2.6fr) minmax(260px, 1fr)', gap: 16 }}>
+      <div className="card" style={{ padding: '10px 16px', display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+        <span className="kpi-label">Node Legend:</span>
+        {[
+          { label: 'Incident', color: '#ef4444' },
+          { label: 'Email', color: '#6366f1' },
+          { label: 'URL', color: '#0ea5e9' },
+          { label: 'Network', color: '#8b5cf6' },
+          { label: 'Indicator', color: '#f59e0b' },
+        ].map((item) => (
+          <span key={item.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600 }}>
+            <span style={{ width: 10, height: 10, borderRadius: 3, background: item.color }} />
+            <span>{item.label}</span>
+          </span>
+        ))}
+      </div>
+
+      <div className="graph-grid">
         <div className="card" style={{ padding: 0, height: 540, overflow: 'hidden' }}>
           {flowNodes.length === 0 ? (
             <div
@@ -162,9 +182,16 @@ export default function ThreatGraphPage() {
               fitView
               onNodeClick={(_, node) => setSelectedNode(node.data?.raw || null)}
             >
-              <Background gap={18} size={1} />
+              <Background
+                gap={20}
+                size={1}
+                color={isDark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(15, 23, 42, 0.14)'}
+              />
               <Controls />
-              <MiniMap />
+              <MiniMap
+                maskColor={isDark ? 'rgba(6, 11, 22, 0.72)' : 'rgba(241, 245, 249, 0.72)'}
+                style={{ backgroundColor: isDark ? '#0b1221' : '#f8fafc', border: '1px solid var(--border-color)' }}
+              />
             </ReactFlow>
           )}
         </div>

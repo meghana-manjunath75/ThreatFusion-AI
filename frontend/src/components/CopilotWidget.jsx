@@ -53,12 +53,12 @@ export default function CopilotWidget() {
     <div
       style={{
         position: 'fixed',
-        left: 22,
+        right: 22,
         bottom: 22,
-        zIndex: 90,
+        zIndex: 85,
         display: 'flex',
         flexDirection: 'column',
-        alignItems: 'flex-start',
+        alignItems: 'flex-end',
         gap: 12,
       }}
     >

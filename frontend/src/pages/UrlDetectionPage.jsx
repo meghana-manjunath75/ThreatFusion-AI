@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, ClipboardPaste, Globe, Loader2, RotateCcw, Search } from 'lucide-react';
 import ExplainableAIPanel from '../components/ExplainableAIPanel';
+import ScanPipelineVisualizer from '../components/ScanPipelineVisualizer';
 import ScanResultCard from '../components/ScanResultCard';
 import { useScanHistory } from '../context/ScanHistoryContext';
 import { useToast } from '../context/ToastContext';
@@ -140,12 +141,21 @@ export default function UrlDetectionPage() {
         )}
       </div>
 
-      <ScanResultCard
-        result={result}
-        timestamp={scannedAt}
-        noMarginTop
-        emptyMessage="Enter a URL on the left and click Scan URL to view risk score, classification, and detection reasons."
-      />
+      {loading ? (
+        <ScanPipelineVisualizer
+          mode="url"
+          targetPreview={url.trim()}
+          endpoint="/api/url/scan"
+        />
+      ) : (
+        <ScanResultCard
+          result={result}
+          error={error}
+          timestamp={scannedAt}
+          noMarginTop
+          emptyMessage="Enter a URL on the left and click Scan URL to view risk score, classification, and detection reasons."
+        />
+      )}
       </div>
 
       <ExplainableAIPanel explanation={explanation} />

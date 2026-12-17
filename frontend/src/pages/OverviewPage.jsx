@@ -31,8 +31,10 @@ import { useScanHistory } from '../context/ScanHistoryContext';
 const TOOLTIP_STYLE = {
   backgroundColor: 'var(--tooltip-bg)',
   color: 'var(--tooltip-text)',
-  border: '1px solid var(--border-color)',
+  border: '1px solid var(--border-strong)',
   borderRadius: 10,
+  boxShadow: 'var(--shadow-elevated)',
+  fontSize: 12.5,
 };
 
 export default function OverviewPage({ onNavigate }) {
@@ -75,51 +77,77 @@ export default function OverviewPage({ onNavigate }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {/* Smart Auto-Detect Scanner */}
-      <SmartScannerCard />
-
-      {/* KPI Summary Cards */}
-      <div className="grid-4">
-        <div className="card">
-          <div className="kpi-label" style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span>Total Scans</span>
-            <Activity size={16} color="var(--accent-primary)" />
-          </div>
-          <div className="kpi-value">{totalScans}</div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
-            <Clock size={11} /> Last scan: {lastScanTs}
-          </div>
+      {/* Clean Overview Heading Row (restored layout, no decorative photo banner) */}
+      <div className="page-header-row">
+        <div>
+          <h1 className="page-heading">Security Operations Overview</h1>
+          <p className="page-subheading">
+            Unified URL, Email, and CIC-IDS2017 ML threat classification with live SOC telemetry.
+          </p>
         </div>
-
-        <div className="card">
-          <div className="kpi-label" style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span>Threats Detected</span>
-            <ShieldAlert size={16} color="var(--status-danger)" />
-          </div>
-          <div className="kpi-value" style={{ color: 'var(--status-danger)' }}>{threatsDetected}</div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>PHISHING or ATTACK</div>
-        </div>
-
-        <div className="card">
-          <div className="kpi-label" style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span>Safe Inputs</span>
-            <ShieldCheck size={16} color="var(--status-safe)" />
-          </div>
-          <div className="kpi-value" style={{ color: 'var(--status-safe)' }}>{safeInputs}</div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>BENIGN or LEGITIMATE</div>
-        </div>
-
-        <div className="card">
-          <div className="kpi-label" style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span>Active Detection Modules</span>
-            <CheckCircle2 size={16} color="var(--accent-secondary)" />
-          </div>
-          <div className="kpi-value">{availableModules} / 3</div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Verified via /api/health</div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onNavigate('intel')}>
+            <ShieldAlert size={14} /> Threat Intelligence
+          </button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => onNavigate('live')}>
+            Live SOC Stream <ArrowRight size={13} />
+          </button>
         </div>
       </div>
 
-      {/* Quick-Access Scanning Cards */}
+      {/* 1. Smart Auto-Detect Scanner (Original Top Position) */}
+      <SmartScannerCard />
+
+      {/* 2. KPI Summary Cards */}
+      <div className="grid-4">
+        <div className="card kpi-card">
+          <div className="kpi-head">
+            <span className="kpi-label">Total Scans</span>
+            <span className="kpi-icon-box">
+              <Activity size={16} color="var(--accent-primary)" />
+            </span>
+          </div>
+          <div className="kpi-value">{totalScans}</div>
+          <div className="kpi-foot">
+            <Clock size={12} /> Last scan: {lastScanTs}
+          </div>
+        </div>
+
+        <div className="card kpi-card">
+          <div className="kpi-head">
+            <span className="kpi-label">Threats Detected</span>
+            <span className="kpi-icon-box">
+              <ShieldAlert size={16} color="var(--status-danger)" />
+            </span>
+          </div>
+          <div className="kpi-value" style={{ color: 'var(--status-danger)' }}>{threatsDetected}</div>
+          <div className="kpi-foot">PHISHING, MALICIOUS, or ATTACK</div>
+        </div>
+
+        <div className="card kpi-card">
+          <div className="kpi-head">
+            <span className="kpi-label">Safe Inputs</span>
+            <span className="kpi-icon-box">
+              <ShieldCheck size={16} color="var(--status-safe)" />
+            </span>
+          </div>
+          <div className="kpi-value" style={{ color: 'var(--status-safe)' }}>{safeInputs}</div>
+          <div className="kpi-foot">BENIGN or LEGITIMATE</div>
+        </div>
+
+        <div className="card kpi-card">
+          <div className="kpi-head">
+            <span className="kpi-label">Active Detection Modules</span>
+            <span className="kpi-icon-box">
+              <CheckCircle2 size={16} color="var(--accent-secondary)" />
+            </span>
+          </div>
+          <div className="kpi-value">{availableModules} / 3</div>
+          <div className="kpi-foot">Verified live via /api/health</div>
+        </div>
+      </div>
+
+      {/* 3. Quick-Access Scanning Cards */}
       <div className="grid-3">
         {[
           {
@@ -128,6 +156,7 @@ export default function OverviewPage({ onNavigate }) {
             desc: 'Offline lexical analysis for phishing URLs (url_v2_lr).',
             icon: Globe,
             color: 'var(--accent-primary)',
+            badge: '37 Features',
           },
           {
             id: 'email',
@@ -135,6 +164,7 @@ export default function OverviewPage({ onNavigate }) {
             desc: 'TF-IDF + Logistic Regression phishing email scanner.',
             icon: Mail,
             color: 'var(--accent-secondary)',
+            badge: 'TF-IDF + LR',
           },
           {
             id: 'network',
@@ -142,21 +172,27 @@ export default function OverviewPage({ onNavigate }) {
             desc: 'CIC-IDS2017 JSON flow & CSV intrusion analyzer.',
             icon: Network,
             color: 'var(--status-safe)',
+            badge: 'XGBoost',
           },
         ].map((q) => {
           const Icon = q.icon;
           return (
             <div
               key={q.id}
-              className="card"
-              style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 12 }}
+              className="card card-interactive"
+              style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 14 }}
             >
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 9, fontWeight: 700, fontSize: 14.5 }}>
-                  <Icon size={18} color={q.color} />
-                  <span>{q.title}</span>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 700, fontSize: 14.5, color: 'var(--text-primary)' }}>
+                    <span className="kpi-icon-box">
+                      <Icon size={17} color={q.color} />
+                    </span>
+                    <span>{q.title}</span>
+                  </div>
+                  <span className="badge badge-info mono-text">{q.badge}</span>
                 </div>
-                <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 6, lineHeight: 1.5 }}>
+                <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 10, lineHeight: 1.55 }}>
                   {q.desc}
                 </p>
               </div>
@@ -173,7 +209,7 @@ export default function OverviewPage({ onNavigate }) {
         })}
       </div>
 
-      {/* Charts */}
+      {/* 4. Core Charts */}
       <div className="grid-2">
         <div className="card">
           <div className="card-title">
@@ -181,20 +217,20 @@ export default function OverviewPage({ onNavigate }) {
             <span className="badge badge-info">Actual History</span>
           </div>
           {totalScans === 0 ? (
-            <div style={{ padding: '44px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+            <div className="chart-empty-state">
               No scans recorded yet. Run a URL, Email, or Network scan to populate live charts.
             </div>
           ) : (
-            <div style={{ width: '100%', height: 240 }}>
+            <div style={{ width: '100%', height: 245 }}>
               <ResponsiveContainer>
                 <BarChart data={moduleBreakdown}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
-                  <XAxis dataKey="module" stroke="var(--chart-axis)" fontSize={12} />
-                  <YAxis stroke="var(--chart-axis)" fontSize={12} allowDecimals={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
+                  <XAxis dataKey="module" stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 12 }} />
+                  <YAxis stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 12 }} allowDecimals={false} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
-                  <Legend />
-                  <Bar dataKey="Safe" fill="#10b981" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="Threat" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                  <Legend wrapperStyle={{ color: 'var(--text-secondary)', fontSize: 12 }} />
+                  <Bar dataKey="Safe" fill="var(--status-safe)" radius={[5, 5, 0, 0]} />
+                  <Bar dataKey="Threat" fill="var(--status-danger)" radius={[5, 5, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -207,20 +243,30 @@ export default function OverviewPage({ onNavigate }) {
             <span className="badge badge-violet">Session Timeline</span>
           </div>
           {timelineData.length === 0 ? (
-            <div style={{ padding: '44px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+            <div className="chart-empty-state">
               Timeline will populate as scans are executed.
             </div>
           ) : (
-            <div style={{ width: '100%', height: 240 }}>
+            <div style={{ width: '100%', height: 245 }}>
               <ResponsiveContainer>
                 <AreaChart data={timelineData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
-                  <XAxis dataKey="time" stroke="var(--chart-axis)" fontSize={12} />
-                  <YAxis stroke="var(--chart-axis)" fontSize={12} allowDecimals={false} />
+                  <defs>
+                    <linearGradient id="overviewTotalGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="var(--accent-primary)" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="var(--accent-primary)" stopOpacity={0.02} />
+                    </linearGradient>
+                    <linearGradient id="overviewThreatGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="var(--status-danger)" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="var(--status-danger)" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
+                  <XAxis dataKey="time" stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 12 }} />
+                  <YAxis stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 12 }} allowDecimals={false} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
-                  <Legend />
-                  <Area type="monotone" dataKey="total" stroke="#2563eb" fill="rgba(37, 99, 235, 0.18)" name="Total Scans" />
-                  <Area type="monotone" dataKey="threats" stroke="#ef4444" fill="rgba(239, 68, 68, 0.18)" name="Threats" />
+                  <Legend wrapperStyle={{ color: 'var(--text-secondary)', fontSize: 12 }} />
+                  <Area type="monotone" dataKey="total" stroke="var(--accent-primary)" strokeWidth={2} fill="url(#overviewTotalGrad)" name="Total Scans" />
+                  <Area type="monotone" dataKey="threats" stroke="var(--status-danger)" strokeWidth={2} fill="url(#overviewThreatGrad)" name="Threats" />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
@@ -228,7 +274,7 @@ export default function OverviewPage({ onNavigate }) {
         </div>
       </div>
 
-      {/* Per-module Pie Distributions */}
+      {/* 5. Per-module Pie Distributions */}
       <div className="grid-3">
         {['URL', 'EMAIL', 'NETWORK'].map((mod) => {
           const data = pieData(mod);
@@ -238,20 +284,20 @@ export default function OverviewPage({ onNavigate }) {
                 <span>{mod} Threat Distribution</span>
               </div>
               {data.length === 0 ? (
-                <div style={{ padding: '28px 10px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 12.5 }}>
+                <div className="chart-empty-state" style={{ padding: '28px 12px' }}>
                   No {mod.toLowerCase()} scans recorded yet.
                 </div>
               ) : (
-                <div style={{ width: '100%', height: 170 }}>
+                <div style={{ width: '100%', height: 175 }}>
                   <ResponsiveContainer>
                     <PieChart>
-                      <Pie data={data} dataKey="value" nameKey="name" innerRadius={42} outerRadius={64} paddingAngle={3}>
+                      <Pie data={data} dataKey="value" nameKey="name" innerRadius={44} outerRadius={66} paddingAngle={3}>
                         {data.map((entry, idx) => (
                           <Cell key={idx} fill={entry.color} />
                         ))}
                       </Pie>
                       <Tooltip contentStyle={TOOLTIP_STYLE} />
-                      <Legend />
+                      <Legend wrapperStyle={{ color: 'var(--text-secondary)', fontSize: 12 }} />
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
@@ -261,12 +307,12 @@ export default function OverviewPage({ onNavigate }) {
         })}
       </div>
 
-      {/* Recent Activity + Model Availability */}
+      {/* 6. Recent Activity + Model Availability */}
       <div className="grid-2">
         <div className="card">
           <div className="card-title">
             <span>Recent Scan Activity</span>
-            <button className="btn btn-ghost btn-sm" onClick={() => onNavigate('history')}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => onNavigate('history')}>
               View All
             </button>
           </div>
@@ -294,7 +340,7 @@ export default function OverviewPage({ onNavigate }) {
                           {item.prediction}
                         </span>
                       </td>
-                      <td>{item.riskScore.toFixed(2)}</td>
+                      <td className="tabular-nums">{item.riskScore.toFixed(2)}</td>
                       <td style={{ color: 'var(--text-secondary)' }}>
                         {new Date(item.timestamp).toLocaleTimeString()}
                       </td>
@@ -309,7 +355,7 @@ export default function OverviewPage({ onNavigate }) {
         <div className="card">
           <div className="card-title">
             <span>Individual ML Model Health</span>
-            <button className="btn btn-ghost btn-sm" onClick={() => onNavigate('health')}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => onNavigate('health')}>
               Details
             </button>
           </div>
@@ -318,23 +364,10 @@ export default function OverviewPage({ onNavigate }) {
               const info = health.modules?.[mod];
               const ok = Boolean(info?.available);
               return (
-                <div
-                  key={mod}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '11px 14px',
-                    borderRadius: 10,
-                    background: 'var(--bg-subtle)',
-                    border: '1px solid var(--border-color)',
-                  }}
-                >
+                <div key={mod} className="health-item-row">
                   <div>
-                    <div style={{ fontSize: 13.5, fontWeight: 600, textTransform: 'uppercase' }}>
-                      {mod} Detection
-                    </div>
-                    <div className="mono-text" style={{ color: 'var(--text-muted)', marginTop: 2 }}>
+                    <div className="health-item-title">{mod} Detection</div>
+                    <div className="mono-text health-item-ver">
                       {info?.model_version || 'Unavailable'}
                     </div>
                   </div>

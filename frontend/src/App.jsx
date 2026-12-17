@@ -13,6 +13,7 @@ const OverviewPage = lazy(() => import('./pages/OverviewPage'));
 const UrlDetectionPage = lazy(() => import('./pages/UrlDetectionPage'));
 const EmailDetectionPage = lazy(() => import('./pages/EmailDetectionPage'));
 const NetworkDetectionPage = lazy(() => import('./pages/NetworkDetectionPage'));
+const UniversalScannerPage = lazy(() => import('./pages/UniversalScannerPage'));
 const ScanHistoryPage = lazy(() => import('./pages/ScanHistoryPage'));
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
 const SystemHealthPage = lazy(() => import('./pages/SystemHealthPage'));
@@ -28,6 +29,8 @@ export default function App() {
     switch (activePage) {
       case 'overview':
         return <OverviewPage onNavigate={setActivePage} />;
+      case 'universal':
+        return <UniversalScannerPage />;
       case 'url':
         return <UrlDetectionPage />;
       case 'email':

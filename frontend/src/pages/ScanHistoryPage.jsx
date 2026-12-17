@@ -133,6 +133,7 @@ export default function ScanHistoryPage() {
                 <th>Scan ID</th>
                 <th>Timestamp</th>
                 <th>Module</th>
+                <th>Target</th>
                 <th>Prediction</th>
                 <th>Risk Score</th>
                 <th>Model Version</th>
@@ -142,16 +143,19 @@ export default function ScanHistoryPage() {
               {filtered.map((item) => (
                 <tr key={item.id}>
                   <td className="mono-text">{item.id}</td>
-                  <td style={{ color: 'var(--text-secondary)' }}>
+                  <td style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
                     {new Date(item.timestamp).toLocaleString()}
                   </td>
-                  <td style={{ textTransform: 'uppercase', fontWeight: 600 }}>{item.module}</td>
+                  <td style={{ textTransform: 'uppercase', fontWeight: 700 }}>{item.module}</td>
+                  <td className="mono-text" style={{ maxWidth: 230, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {item.targetSummary || '—'}
+                  </td>
                   <td>
                     <span className={`badge ${item.isThreat ? 'badge-danger' : 'badge-safe'}`}>
                       {item.prediction}
                     </span>
                   </td>
-                  <td>{item.riskScore.toFixed(2)}</td>
+                  <td style={{ fontWeight: 700 }}>{item.riskScore.toFixed(2)}</td>
                   <td className="mono-text">{item.modelVersion}</td>
                 </tr>
               ))}

@@ -15,8 +15,10 @@ import { Brain, Info } from 'lucide-react';
 const TOOLTIP_STYLE = {
   backgroundColor: 'var(--tooltip-bg)',
   color: 'var(--tooltip-text)',
-  border: '1px solid var(--border-color)',
+  border: '1px solid var(--border-strong)',
   borderRadius: 10,
+  boxShadow: 'var(--shadow-elevated)',
+  fontSize: 12.5,
 };
 
 export default function ExplainableAIPanel({ explanation }) {
@@ -55,9 +57,9 @@ export default function ExplainableAIPanel({ explanation }) {
           <div style={{ width: '100%', height: 270 }}>
             <ResponsiveContainer>
               <BarChart data={chartData} layout="vertical" margin={{ left: 16, right: 16 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
-                <XAxis type="number" stroke="var(--chart-axis)" fontSize={11} />
-                <YAxis type="category" dataKey="feature" width={135} stroke="var(--chart-axis)" fontSize={11} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" horizontal={false} />
+                <XAxis type="number" stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 11 }} />
+                <YAxis type="category" dataKey="feature" width={135} stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 11 }} />
                 <ReferenceLine x={0} stroke="var(--text-muted)" />
                 <Tooltip
                   contentStyle={TOOLTIP_STYLE}
@@ -68,7 +70,7 @@ export default function ExplainableAIPanel({ explanation }) {
                 />
                 <Bar dataKey="contribution" radius={[3, 3, 3, 3]}>
                   {chartData.map((entry, idx) => (
-                    <Cell key={idx} fill={entry.contribution >= 0 ? '#ef4444' : '#10b981'} />
+                    <Cell key={idx} fill={entry.contribution >= 0 ? 'var(--status-danger)' : 'var(--status-safe)'} />
                   ))}
                 </Bar>
               </BarChart>

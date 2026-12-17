@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { AlertCircle, Loader2, Lock, Mail, RotateCcw, Send } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { AlertCircle, Link2, Loader2, Lock, Mail, RotateCcw, Send } from 'lucide-react';
 import ExplainableAIPanel from '../components/ExplainableAIPanel';
+import ScanPipelineVisualizer from '../components/ScanPipelineVisualizer';
 import ScanResultCard from '../components/ScanResultCard';
 import { useScanHistory } from '../context/ScanHistoryContext';
 import { useToast } from '../context/ToastContext';
@@ -16,6 +17,12 @@ export default function EmailDetectionPage() {
   const [scannedAt, setScannedAt] = useState(null);
   const { recordScan } = useScanHistory();
   const { addToast } = useToast();
+
+  // Client-side factual link extraction preview from user input (never fabricates ML verdict)
+  const extractedLinks = useMemo(() => {
+    const matches = `${subject}\n${body}`.match(/https?:\/\/[^\s<>"')]+/gi) || [];
+    return [...new Set(matches)];
+  }, [subject, body]);
 
   const handleClear = () => {
     setSubject('');
@@ -139,6 +146,17 @@ export default function EmailDetectionPage() {
           </div>
         </form>
 
+        {extractedLinks.length > 0 && (
+          <div className="alert-info" style={{ marginTop: 14, justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+              <Link2 size={14} color="var(--accent-primary)" />
+              <strong>Extracted Input Links ({extractedLinks.length}):</strong>{' '}
+              <span className="mono-text">{extractedLinks[0]}{extractedLinks.length > 1 ? ` (+${extractedLinks.length - 1})` : ''}</span>
+            </span>
+            <span className="badge badge-violet">Parsed locally</span>
+          </div>
+        )}
+
         {error && (
           <div className="alert-error" style={{ marginTop: 16 }}>
             <AlertCircle size={16} />
@@ -147,12 +165,22 @@ export default function EmailDetectionPage() {
         )}
       </div>
 
-      <ScanResultCard
-        result={result}
-        timestamp={scannedAt}
-        noMarginTop
-        emptyMessage="Paste an email subject or body on the left and click Scan Email to view phishing classification and reasons."
-      />
+      {loading ? (
+        <ScanPipelineVisualizer
+          mode="email"
+          targetPreview={subject.trim() || body.trim().slice(0, 140)}
+          extractedLinks={extractedLinks}
+          endpoint="/api/email/scan"
+        />
+      ) : (
+        <ScanResultCard
+          result={result}
+          error={error}
+          timestamp={scannedAt}
+          noMarginTop
+          emptyMessage="Paste an email subject or body on the left and click Scan Email to view phishing classification and reasons."
+        />
+      )}
       </div>
 
       <ExplainableAIPanel explanation={explanation} />

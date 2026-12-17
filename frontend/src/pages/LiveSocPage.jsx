@@ -154,16 +154,25 @@ export default function LiveSocPage() {
 
       {/* KPIs */}
       <div className="grid-3">
-        <div className="card">
-          <div className="kpi-label">Total Logged Events</div>
+        <div className="card kpi-card">
+          <div className="kpi-head">
+            <span className="kpi-label">Total Logged Events</span>
+            <span className="kpi-icon-box"><Radio size={15} color="var(--accent-primary)" /></span>
+          </div>
           <div className="kpi-value">{overview?.total_events ?? events.length}</div>
         </div>
-        <div className="card">
-          <div className="kpi-label">Active Incidents</div>
+        <div className="card kpi-card">
+          <div className="kpi-head">
+            <span className="kpi-label">Active Incidents</span>
+            <span className="kpi-icon-box"><ShieldAlert size={15} color="var(--status-warn)" /></span>
+          </div>
           <div className="kpi-value">{overview?.active_incidents ?? overview?.total_incidents ?? 0}</div>
         </div>
-        <div className="card">
-          <div className="kpi-label">Threat Events</div>
+        <div className="card kpi-card">
+          <div className="kpi-head">
+            <span className="kpi-label">Threat Events</span>
+            <span className="kpi-icon-box"><ShieldAlert size={15} color="var(--status-danger)" /></span>
+          </div>
           <div className="kpi-value" style={{ color: 'var(--status-danger)' }}>{threatCount}</div>
         </div>
       </div>
@@ -199,9 +208,13 @@ export default function LiveSocPage() {
               <tbody>
                 {events.map((evt, idx) => {
                   const sev = deriveSeverity(evt);
-                  const isThreat = ['PHISHING', 'ATTACK', 'MALICIOUS'].includes(
-                    String(evt.prediction).toUpperCase()
-                  );
+                  const predUpper = String(evt.prediction).toUpperCase();
+                  const isThreat = ['PHISHING', 'ATTACK', 'MALICIOUS'].includes(predUpper);
+                  const isWarn = ['SUSPICIOUS'].includes(predUpper);
+                  const isUnv = ['UNVERIFIED'].includes(predUpper);
+                  const predBadge = isThreat ? 'badge-danger' : isWarn ? 'badge-suspicious' : isUnv ? 'badge-unverified' : 'badge-safe';
+                  const rawTs = evt.created_at || evt.timestamp;
+                  const formattedTs = rawTs ? new Date(rawTs).toLocaleString() : '—';
                   return (
                     <tr key={evt.event_id || idx}>
                       <td>
@@ -210,7 +223,7 @@ export default function LiveSocPage() {
                         </span>
                       </td>
                       <td>
-                        <span className={`badge ${isThreat ? 'badge-danger' : 'badge-safe'}`}>
+                        <span className={`badge ${predBadge}`}>
                           {evt.prediction}
                         </span>
                       </td>
@@ -222,8 +235,8 @@ export default function LiveSocPage() {
                         {evt.event_id} · {evt.incident_id || 'N/A'}
                       </td>
                       <td className="mono-text">{evt.model_version}</td>
-                      <td style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                        {evt.created_at || evt.timestamp}
+                      <td style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                        {formattedTs}
                       </td>
                     </tr>
                   );

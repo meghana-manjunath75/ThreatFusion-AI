@@ -4,6 +4,7 @@ import { useScanHistory } from '../context/ScanHistoryContext';
 import { useToast } from '../context/ToastContext';
 import { scanAuto } from '../services/api';
 import ExplainableAIPanel from './ExplainableAIPanel';
+import ScanPipelineVisualizer from './ScanPipelineVisualizer';
 import ScanResultCard from './ScanResultCard';
 
 const TYPE_META = {
@@ -167,12 +168,21 @@ export default function SmartScannerCard() {
           )}
         </div>
 
-        <ScanResultCard
-          result={autoResult?.scan_result}
-          timestamp={scannedAt}
-          noMarginTop
-          emptyMessage="Paste any URL, email text, or network JSON on the left and click Auto-Detect & Scan to view the prediction and risk score."
-        />
+        {loading ? (
+          <ScanPipelineVisualizer
+            mode={input.trim().startsWith('{') ? 'network' : /^https?:\/\//i.test(input.trim()) ? 'url' : 'auto'}
+            targetPreview={input.trim().slice(0, 120)}
+            endpoint="/api/scan/auto"
+          />
+        ) : (
+          <ScanResultCard
+            result={autoResult?.scan_result}
+            error={error}
+            timestamp={scannedAt}
+            noMarginTop
+            emptyMessage="Paste any URL, email text, or network JSON on the left and click Auto-Detect & Scan to view the prediction and risk score."
+          />
+        )}
       </div>
 
       <ExplainableAIPanel explanation={autoResult?.explanation} />
