@@ -21,9 +21,9 @@ const TOOLTIP_STYLE = {
   backgroundColor: 'var(--tooltip-bg)',
   color: 'var(--tooltip-text)',
   border: '1px solid var(--border-strong)',
-  borderRadius: 10,
+  borderRadius: 3,
   boxShadow: 'var(--shadow-elevated)',
-  fontSize: 12.5,
+  fontSize: 12,
 };
 
 export default function AnalyticsPage() {
@@ -42,10 +42,8 @@ export default function AnalyticsPage() {
           gap: 10,
         }}
       >
-        <span className="kpi-icon-box" style={{ width: 46, height: 46, borderRadius: 12 }}>
-          <BarChart3 size={22} color="var(--accent-primary)" />
-        </span>
-        <div style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+        <BarChart3 size={22} color="var(--accent-text)" />
+        <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', fontFamily: 'var(--font-display)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
           No Recorded Analytics Data Yet
         </div>
         <div style={{ fontSize: 13, color: 'var(--text-muted)', maxWidth: 420, lineHeight: 1.55 }}>
@@ -88,11 +86,24 @@ export default function AnalyticsPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div className="page-header-row">
+        <div>
+          <h1 className="page-heading">
+            <BarChart3 size={18} color="var(--accent-text)" />
+            Threat Detection Analytics
+          </h1>
+          <p className="page-subheading">
+            Real-time statistical breakdown across URL, Email, and Network classifications in this session.
+          </p>
+        </div>
+        <span className="badge badge-info mono-text">{history.length} Records</span>
+      </div>
+
       <div className="grid-3">
         <div className="card kpi-card">
           <div className="kpi-head">
             <span className="kpi-label">Analyzed Session Records</span>
-            <span className="kpi-icon-box"><Activity size={16} color="var(--accent-primary)" /></span>
+            <Activity size={15} color="var(--accent-text)" />
           </div>
           <div className="kpi-value">{history.length}</div>
           <div className="kpi-foot">Computed live from scan responses</div>
@@ -100,7 +111,7 @@ export default function AnalyticsPage() {
         <div className="card kpi-card">
           <div className="kpi-head">
             <span className="kpi-label">Safe Rate</span>
-            <span className="kpi-icon-box"><ShieldCheck size={16} color="var(--status-safe)" /></span>
+            <ShieldCheck size={15} color="var(--status-safe)" />
           </div>
           <div className="kpi-value" style={{ color: 'var(--status-safe)' }}>{safeCount}</div>
           <div className="kpi-foot">Legitimate or benign classifications</div>
@@ -108,7 +119,7 @@ export default function AnalyticsPage() {
         <div className="card kpi-card">
           <div className="kpi-head">
             <span className="kpi-label">Detected Threat Rate</span>
-            <span className="kpi-icon-box"><ShieldAlert size={16} color="var(--status-danger)" /></span>
+            <ShieldAlert size={15} color="var(--status-danger)" />
           </div>
           <div className="kpi-value" style={{ color: 'var(--status-danger)' }}>{threatRate}%</div>
           <div className="kpi-foot">{threatCount} flagged scan(s)</div>
@@ -128,7 +139,7 @@ export default function AnalyticsPage() {
                 <XAxis dataKey="module" stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 12 }} />
                 <YAxis stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 12 }} allowDecimals={false} />
                 <Tooltip contentStyle={TOOLTIP_STYLE} />
-                <Bar dataKey="scans" fill="var(--accent-primary)" radius={[6, 6, 0, 0]} animationBegin={0} animationDuration={350} />
+                <Bar dataKey="scans" fill="var(--accent-primary)" radius={[2, 2, 0, 0]} animationBegin={0} animationDuration={350} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -165,7 +176,7 @@ export default function AnalyticsPage() {
                 <XAxis dataKey="label" stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 12 }} />
                 <YAxis stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 12 }} allowDecimals={false} />
                 <Tooltip contentStyle={TOOLTIP_STYLE} />
-                <Bar dataKey="count" fill="var(--accent-secondary)" radius={[6, 6, 0, 0]} animationDuration={450} />
+                <Bar dataKey="count" fill="var(--accent-secondary)" radius={[2, 2, 0, 0]} animationDuration={450} />
               </BarChart>
             </ResponsiveContainer>
           </div>

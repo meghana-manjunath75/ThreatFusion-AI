@@ -5,26 +5,13 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
   Legend,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import {
-  Activity,
-  ArrowRight,
-  CheckCircle2,
-  Clock,
-  Globe,
-  Mail,
-  Network,
-  ShieldAlert,
-  ShieldCheck,
-} from 'lucide-react';
+import { ArrowUpRight, Globe, Mail, Network, Radio, ShieldAlert } from 'lucide-react';
 import SmartScannerCard from '../components/SmartScannerCard';
 import { useScanHistory } from '../context/ScanHistoryContext';
 
@@ -32,10 +19,66 @@ const TOOLTIP_STYLE = {
   backgroundColor: 'var(--tooltip-bg)',
   color: 'var(--tooltip-text)',
   border: '1px solid var(--border-strong)',
-  borderRadius: 10,
+  borderRadius: 3,
   boxShadow: 'var(--shadow-elevated)',
-  fontSize: 12.5,
+  fontSize: 12,
 };
+
+function DfxMatrixGraphic() {
+  const rings = [24, 42, 60, 78, 96];
+  return (
+    <svg
+      viewBox="0 0 240 200"
+      aria-hidden="true"
+      style={{
+        width: '100%',
+        maxWidth: 260,
+        height: 150,
+        margin: '4px auto 8px',
+        display: 'block',
+        color: 'var(--text-primary)',
+      }}
+    >
+      <defs>
+        <pattern id="dfxDotMatrix" width="12" height="12" patternUnits="userSpaceOnUse">
+          <circle cx="2" cy="2" r="0.85" fill="currentColor" opacity="0.16" />
+        </pattern>
+      </defs>
+      <rect width="240" height="200" fill="url(#dfxDotMatrix)" />
+      {rings.map((r, i) => (
+        <ellipse
+          key={r}
+          cx="120"
+          cy="102"
+          rx={r * 0.84}
+          ry={r}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.2"
+          strokeDasharray={i % 2 === 0 ? '5 4' : '11 5 2 5'}
+          opacity={0.14 + i * 0.08}
+        />
+      ))}
+      <path
+        d="M120 44 C100 44 86 60 86 82 L86 116 C86 138 100 156 120 156 C140 156 154 138 154 116"
+        fill="none"
+        stroke="var(--accent-text)"
+        strokeWidth="1.6"
+        strokeDasharray="4 3"
+        opacity="0.8"
+      />
+      <path
+        d="M120 62 C108 62 100 72 100 86 L100 112 C100 126 108 138 120 138 C132 138 140 126 140 112"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        opacity="0.55"
+      />
+      <line x1="28" y1="102" x2="212" y2="102" stroke="var(--accent-text)" strokeWidth="1" opacity="0.32" />
+      <circle cx="120" cy="102" r="4" fill="var(--accent-primary)" />
+    </svg>
+  );
+}
 
 export default function OverviewPage({ onNavigate }) {
   const { history, health } = useScanHistory();
@@ -44,7 +87,7 @@ export default function OverviewPage({ onNavigate }) {
   const threatsDetected = history.filter((h) => h.isThreat).length;
   const safeInputs = totalScans - threatsDetected;
   const availableModules = Object.values(health.modules || {}).filter((m) => m?.available).length;
-  const lastScanTs = history[0]?.timestamp ? new Date(history[0].timestamp).toLocaleTimeString() : 'None yet';
+  const lastScanTs = history[0]?.timestamp ? new Date(history[0].timestamp).toLocaleTimeString() : 'Standby';
 
   const moduleBreakdown = ['url', 'email', 'network'].map((mod) => {
     const items = history.filter((h) => h.module === mod);
@@ -57,15 +100,6 @@ export default function OverviewPage({ onNavigate }) {
     };
   });
 
-  const pieData = (mod) => {
-    const row = moduleBreakdown.find((r) => r.module === mod);
-    if (!row || row.total === 0) return [];
-    return [
-      { name: 'Safe', value: row.Safe, color: 'var(--status-safe)' },
-      { name: 'Threat', value: row.Threat, color: 'var(--status-danger)' },
-    ];
-  };
-
   const timelineBuckets = {};
   [...history].reverse().forEach((h) => {
     const key = new Date(h.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -76,161 +110,212 @@ export default function OverviewPage({ onNavigate }) {
   const timelineData = Object.values(timelineBuckets);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {/* Clean Overview Heading Row (restored layout, no decorative photo banner) */}
-      <div className="page-header-row">
-        <div>
-          <h1 className="page-heading">Security Operations Overview</h1>
-          <p className="page-subheading">
-            Unified URL, Email, and CIC-IDS2017 ML threat classification with live SOC telemetry.
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onNavigate('intel')}>
-            <ShieldAlert size={14} /> Threat Intelligence
-          </button>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => onNavigate('live')}>
-            Live SOC Stream <ArrowRight size={13} />
-          </button>
-        </div>
-      </div>
-
-      {/* 1. Smart Auto-Detect Scanner (Original Top Position) */}
-      <SmartScannerCard />
-
-      {/* 2. KPI Summary Cards */}
-      <div className="grid-4">
-        <div className="card kpi-card">
-          <div className="kpi-head">
-            <span className="kpi-label">Total Scans</span>
-            <span className="kpi-icon-box">
-              <Activity size={16} color="var(--accent-primary)" />
-            </span>
-          </div>
-          <div className="kpi-value">{totalScans}</div>
-          <div className="kpi-foot">
-            <Clock size={12} /> Last scan: {lastScanTs}
-          </div>
-        </div>
-
-        <div className="card kpi-card">
-          <div className="kpi-head">
-            <span className="kpi-label">Threats Detected</span>
-            <span className="kpi-icon-box">
-              <ShieldAlert size={16} color="var(--status-danger)" />
-            </span>
-          </div>
-          <div className="kpi-value" style={{ color: 'var(--status-danger)' }}>{threatsDetected}</div>
-          <div className="kpi-foot">PHISHING, MALICIOUS, or ATTACK</div>
-        </div>
-
-        <div className="card kpi-card">
-          <div className="kpi-head">
-            <span className="kpi-label">Safe Inputs</span>
-            <span className="kpi-icon-box">
-              <ShieldCheck size={16} color="var(--status-safe)" />
-            </span>
-          </div>
-          <div className="kpi-value" style={{ color: 'var(--status-safe)' }}>{safeInputs}</div>
-          <div className="kpi-foot">BENIGN or LEGITIMATE</div>
-        </div>
-
-        <div className="card kpi-card">
-          <div className="kpi-head">
-            <span className="kpi-label">Active Detection Modules</span>
-            <span className="kpi-icon-box">
-              <CheckCircle2 size={16} color="var(--accent-secondary)" />
-            </span>
-          </div>
-          <div className="kpi-value">{availableModules} / 3</div>
-          <div className="kpi-foot">Verified live via /api/health</div>
-        </div>
-      </div>
-
-      {/* 3. Quick-Access Scanning Cards */}
-      <div className="grid-3">
-        {[
-          {
-            id: 'url',
-            title: 'URL Detection',
-            desc: 'Offline lexical analysis for phishing URLs (url_v2_lr).',
-            icon: Globe,
-            color: 'var(--accent-primary)',
-            badge: '37 Features',
-          },
-          {
-            id: 'email',
-            title: 'Email Detection',
-            desc: 'TF-IDF + Logistic Regression phishing email scanner.',
-            icon: Mail,
-            color: 'var(--accent-secondary)',
-            badge: 'TF-IDF + LR',
-          },
-          {
-            id: 'network',
-            title: 'Network Detection',
-            desc: 'CIC-IDS2017 JSON flow & CSV intrusion analyzer.',
-            icon: Network,
-            color: 'var(--status-safe)',
-            badge: 'XGBoost',
-          },
-        ].map((q) => {
-          const Icon = q.icon;
-          return (
-            <div
-              key={q.id}
-              className="card card-interactive"
-              style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 14 }}
-            >
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 700, fontSize: 14.5, color: 'var(--text-primary)' }}>
-                    <span className="kpi-icon-box">
-                      <Icon size={17} color={q.color} />
-                    </span>
-                    <span>{q.title}</span>
-                  </div>
-                  <span className="badge badge-info mono-text">{q.badge}</span>
-                </div>
-                <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 10, lineHeight: 1.55 }}>
-                  {q.desc}
-                </p>
-              </div>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                style={{ alignSelf: 'flex-start' }}
-                onClick={() => onNavigate(q.id)}
-              >
-                Open Scanner <ArrowRight size={13} />
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+      {/* Editorial DFX Cybersecurity Hero + Attached 4-Column Telemetry Strip */}
+      <section className="dfx-hero-shell" aria-label="ThreatFusion Command Overview">
+        <div className="dfx-hero-main">
+          <div>
+            <div className="dfx-eyebrow">
+              <span className="dfx-eyebrow-dot" />
+              Enterprise Multi-Vector Threat Operations
+            </div>
+            <h1 className="dfx-hero-title">
+              Unified Threat Detection Designed for Every Digital Vector
+            </h1>
+            <p className="dfx-hero-sub">
+              Real-time ML classification across URLs, phishing email payloads, and CIC-IDS2017 network traffic—paired with explainable attribution, Chrome DNR enforcement, and SQLite threat correlation.
+            </p>
+            <div className="dfx-hero-actions">
+              <button type="button" className="btn btn-primary" onClick={() => onNavigate('intel')}>
+                <ShieldAlert size={14} /> Open Threat Intel
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => onNavigate('live')}>
+                <Radio size={14} color="var(--accent-text)" /> Live SOC Stream
               </button>
             </div>
-          );
-        })}
-      </div>
+          </div>
 
-      {/* 4. Core Charts */}
+          <div className="dfx-visual-panel">
+            <div className="dfx-visual-meta">
+              <span>ENGINE MATRIX</span>
+              <span style={{ color: health.status === 'healthy' ? 'var(--status-safe)' : 'var(--status-warn)' }}>
+                {health.status === 'healthy' ? '● ONLINE' : `● ${String(health.status || 'UNKNOWN').toUpperCase()}`}
+              </span>
+            </div>
+
+            <DfxMatrixGraphic />
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {[
+                { key: 'url', label: 'URL Phishing', fallback: 'url_v2_lr' },
+                { key: 'email', label: 'Email TF-IDF', fallback: 'email_tfidf_lr_v1' },
+                { key: 'network', label: 'Network XGBoost', fallback: 'network_xgb_v1' },
+              ].map((m) => {
+                const info = health.modules?.[m.key];
+                const ok = Boolean(info?.available);
+                return (
+                  <div
+                    key={m.key}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '6px 9px',
+                      borderRadius: 2,
+                      background: 'var(--bg-card-solid)',
+                      border: '1px solid var(--border-color)',
+                      fontSize: 12,
+                    }}
+                  >
+                    <div>
+                      <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{m.label}</span>
+                      <span className="mono-text" style={{ marginLeft: 8, fontSize: 10.5, color: 'var(--text-muted)' }}>
+                        {info?.model_version || m.fallback}
+                      </span>
+                    </div>
+                    <span className={`badge ${ok ? 'badge-safe' : 'badge-danger'}`}>
+                      {ok ? 'READY' : 'OFFLINE'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Attached 4-Column Architectural Stat Strip */}
+        <div className="dfx-strip-4">
+          <div className="dfx-strip-cell">
+            <div className="dfx-strip-num">{totalScans}</div>
+            <div className="dfx-strip-label">Session Scans</div>
+            <div className="dfx-strip-meta">Last scan: {lastScanTs}</div>
+          </div>
+          <div className="dfx-strip-cell">
+            <div className="dfx-strip-num" style={{ color: threatsDetected > 0 ? 'var(--status-danger)' : 'var(--text-primary)' }}>
+              {threatsDetected}
+            </div>
+            <div className="dfx-strip-label">Threats Detected</div>
+            <div className="dfx-strip-meta">PHISHING, MALICIOUS, or ATTACK</div>
+          </div>
+          <div className="dfx-strip-cell">
+            <div className="dfx-strip-num" style={{ color: 'var(--accent-text)' }}>
+              {safeInputs}
+            </div>
+            <div className="dfx-strip-label">Safe Inputs</div>
+            <div className="dfx-strip-meta">BENIGN or LEGITIMATE</div>
+          </div>
+          <div className="dfx-strip-cell">
+            <div className="dfx-strip-num">{availableModules}/3</div>
+            <div className="dfx-strip-label">Active Engines</div>
+            <div className="dfx-strip-meta">Verified via /api/health</div>
+          </div>
+        </div>
+      </section>
+
+      {/* Flush 3-Column Detection Modules Bento (DFX Bottom-Green Bar Pattern) */}
+      <section aria-label="Detection Modules">
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 10,
+          }}
+        >
+          <span
+            style={{
+              fontFamily: 'var(--font-display)',
+              fontSize: 12,
+              fontWeight: 700,
+              textTransform: 'uppercase',
+              letterSpacing: '0.1em',
+              color: 'var(--text-muted)',
+            }}
+          >
+            Detection Coverage
+          </span>
+          <span className="mono-text" style={{ color: 'var(--text-muted)' }}>
+            3 SPECIALIZED MODELS
+          </span>
+        </div>
+
+        <div className="dfx-bento-3">
+          {[
+            {
+              id: 'url',
+              title: 'URL Detection',
+              desc: 'Offline 37-feature lexical phishing classifier paired with SQLite threat intelligence & government registry checks.',
+              icon: Globe,
+              badge: 'url_v2_lr',
+            },
+            {
+              id: 'email',
+              title: 'Email Detection',
+              desc: 'TF-IDF + Logistic Regression analyzer inspecting sender urgency, headers, phishing phrasing, and embedded URLs.',
+              icon: Mail,
+              badge: 'TF-IDF + LR',
+            },
+            {
+              id: 'network',
+              title: 'Network Detection',
+              desc: 'CIC-IDS2017 XGBoost classifier detecting DDoS, PortScan, Brute Force, and anomalous flow telemetry.',
+              icon: Network,
+              badge: 'XGBoost',
+            },
+          ].map((mod) => {
+            const Icon = mod.icon;
+            return (
+              <button
+                key={mod.id}
+                type="button"
+                className="dfx-bento-cell"
+                onClick={() => onNavigate(mod.id)}
+              >
+                <div>
+                  <div className="dfx-bento-head">
+                    <span className="dfx-bento-title">
+                      <Icon size={15} strokeWidth={1.7} color="var(--accent-text)" />
+                      {mod.title}
+                    </span>
+                    <span className="badge badge-muted mono-text">{mod.badge}</span>
+                  </div>
+                  <p className="dfx-bento-desc">{mod.desc}</p>
+                </div>
+                <div className="dfx-bento-foot">
+                  <span>Open Workspace</span>
+                  <ArrowUpRight size={14} />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Universal Auto-Detect Scanner */}
+      <SmartScannerCard />
+
+      {/* Core Threat Visualizations (Real Session History Only) */}
       <div className="grid-2">
         <div className="card">
           <div className="card-title">
-            <span>Benign vs. Malicious by Module</span>
-            <span className="badge badge-info">Actual History</span>
+            <span>Classification by Module</span>
+            <span className="badge badge-muted">SESSION DATA</span>
           </div>
           {totalScans === 0 ? (
             <div className="chart-empty-state">
-              No scans recorded yet. Run a URL, Email, or Network scan to populate live charts.
+              No scans recorded in this session yet. Execute a URL, Email, or Network scan above to view verified model breakdowns.
             </div>
           ) : (
-            <div style={{ width: '100%', height: 245 }}>
+            <div style={{ width: '100%', height: 230 }}>
               <ResponsiveContainer>
                 <BarChart data={moduleBreakdown}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
-                  <XAxis dataKey="module" stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 12 }} />
-                  <YAxis stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 12 }} allowDecimals={false} />
+                  <XAxis dataKey="module" stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 11.5 }} />
+                  <YAxis stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 11.5 }} allowDecimals={false} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Legend wrapperStyle={{ color: 'var(--text-secondary)', fontSize: 12 }} />
-                  <Bar dataKey="Safe" fill="var(--status-safe)" radius={[5, 5, 0, 0]} />
-                  <Bar dataKey="Threat" fill="var(--status-danger)" radius={[5, 5, 0, 0]} />
+                  <Bar dataKey="Safe" fill="var(--status-safe)" radius={[2, 2, 0, 0]} animationBegin={0} animationDuration={320} />
+                  <Bar dataKey="Threat" fill="var(--status-danger)" radius={[2, 2, 0, 0]} animationBegin={0} animationDuration={320} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -239,34 +324,34 @@ export default function OverviewPage({ onNavigate }) {
 
         <div className="card">
           <div className="card-title">
-            <span>Scan Activity Over Time</span>
-            <span className="badge badge-violet">Session Timeline</span>
+            <span>Scan Activity Timeline</span>
+            <span className="badge badge-muted">LIVE STREAM</span>
           </div>
           {timelineData.length === 0 ? (
             <div className="chart-empty-state">
-              Timeline will populate as scans are executed.
+              Session timeline will populate automatically once scans run.
             </div>
           ) : (
-            <div style={{ width: '100%', height: 245 }}>
+            <div style={{ width: '100%', height: 230 }}>
               <ResponsiveContainer>
                 <AreaChart data={timelineData}>
                   <defs>
                     <linearGradient id="overviewTotalGrad" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="var(--accent-primary)" stopOpacity={0.28} />
-                      <stop offset="95%" stopColor="var(--accent-primary)" stopOpacity={0.02} />
+                      <stop offset="95%" stopColor="var(--accent-primary)" stopOpacity={0.01} />
                     </linearGradient>
                     <linearGradient id="overviewThreatGrad" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="var(--status-danger)" stopOpacity={0.28} />
-                      <stop offset="95%" stopColor="var(--status-danger)" stopOpacity={0.02} />
+                      <stop offset="95%" stopColor="var(--status-danger)" stopOpacity={0.01} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
-                  <XAxis dataKey="time" stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 12 }} />
-                  <YAxis stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 12 }} allowDecimals={false} />
+                  <XAxis dataKey="time" stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 11.5 }} />
+                  <YAxis stroke="var(--chart-axis)" tick={{ fill: 'var(--chart-axis)', fontSize: 11.5 }} allowDecimals={false} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Legend wrapperStyle={{ color: 'var(--text-secondary)', fontSize: 12 }} />
-                  <Area type="monotone" dataKey="total" stroke="var(--accent-primary)" strokeWidth={2} fill="url(#overviewTotalGrad)" name="Total Scans" />
-                  <Area type="monotone" dataKey="threats" stroke="var(--status-danger)" strokeWidth={2} fill="url(#overviewThreatGrad)" name="Threats" />
+                  <Area type="monotone" dataKey="total" stroke="var(--accent-primary)" strokeWidth={1.8} fill="url(#overviewTotalGrad)" name="Total Scans" animationBegin={0} animationDuration={320} />
+                  <Area type="monotone" dataKey="threats" stroke="var(--status-danger)" strokeWidth={1.8} fill="url(#overviewThreatGrad)" name="Threats" animationBegin={0} animationDuration={320} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
@@ -274,111 +359,59 @@ export default function OverviewPage({ onNavigate }) {
         </div>
       </div>
 
-      {/* 5. Per-module Pie Distributions */}
-      <div className="grid-3">
-        {['URL', 'EMAIL', 'NETWORK'].map((mod) => {
-          const data = pieData(mod);
-          return (
-            <div key={mod} className="card">
-              <div className="card-title">
-                <span>{mod} Threat Distribution</span>
-              </div>
-              {data.length === 0 ? (
-                <div className="chart-empty-state" style={{ padding: '28px 12px' }}>
-                  No {mod.toLowerCase()} scans recorded yet.
-                </div>
-              ) : (
-                <div style={{ width: '100%', height: 175 }}>
-                  <ResponsiveContainer>
-                    <PieChart>
-                      <Pie data={data} dataKey="value" nameKey="name" innerRadius={44} outerRadius={66} paddingAngle={3}>
-                        {data.map((entry, idx) => (
-                          <Cell key={idx} fill={entry.color} />
-                        ))}
-                      </Pie>
-                      <Tooltip contentStyle={TOOLTIP_STYLE} />
-                      <Legend wrapperStyle={{ color: 'var(--text-secondary)', fontSize: 12 }} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* 6. Recent Activity + Model Availability */}
-      <div className="grid-2">
-        <div className="card">
-          <div className="card-title">
-            <span>Recent Scan Activity</span>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => onNavigate('history')}>
-              View All
-            </button>
-          </div>
-          {history.length === 0 ? (
-            <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>No recent scans recorded.</div>
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Scan ID</th>
-                    <th>Module</th>
-                    <th>Prediction</th>
-                    <th>Risk</th>
-                    <th>Time</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {history.slice(0, 5).map((item) => (
-                    <tr key={item.id}>
-                      <td className="mono-text">{item.id}</td>
-                      <td style={{ textTransform: 'uppercase', fontWeight: 600 }}>{item.module}</td>
-                      <td>
-                        <span className={`badge ${item.isThreat ? 'badge-danger' : 'badge-safe'}`}>
-                          {item.prediction}
-                        </span>
-                      </td>
-                      <td className="tabular-nums">{item.riskScore.toFixed(2)}</td>
-                      <td style={{ color: 'var(--text-secondary)' }}>
-                        {new Date(item.timestamp).toLocaleTimeString()}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        <div className="card">
-          <div className="card-title">
-            <span>Individual ML Model Health</span>
+      {/* Recent Scan Ledger */}
+      <div className="card">
+        <div className="card-title">
+          <span>Recent Scan Activity</span>
+          <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => onNavigate('health')}>
-              Details
+              Engine Diagnostics
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => onNavigate('history')}>
+              View Full Ledger
             </button>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {['url', 'email', 'network'].map((mod) => {
-              const info = health.modules?.[mod];
-              const ok = Boolean(info?.available);
-              return (
-                <div key={mod} className="health-item-row">
-                  <div>
-                    <div className="health-item-title">{mod} Detection</div>
-                    <div className="mono-text health-item-ver">
-                      {info?.model_version || 'Unavailable'}
-                    </div>
-                  </div>
-                  <span className={`badge ${ok ? 'badge-safe' : 'badge-danger'}`}>
-                    {ok ? 'Healthy' : 'Unavailable'}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
         </div>
+        {history.length === 0 ? (
+          <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
+            No scans recorded yet in this browser session.
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Scan ID</th>
+                  <th>Module</th>
+                  <th>Target</th>
+                  <th>Prediction</th>
+                  <th>Risk Score</th>
+                  <th>Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.slice(0, 6).map((item) => (
+                  <tr key={item.id}>
+                    <td className="mono-text">{item.id}</td>
+                    <td style={{ textTransform: 'uppercase', fontWeight: 600 }}>{item.module}</td>
+                    <td className="mono-text" style={{ maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-secondary)' }}>
+                      {item.targetSummary || '--'}
+                    </td>
+                    <td>
+                      <span className={`badge ${item.isThreat ? 'badge-danger' : 'badge-safe'}`}>
+                        {item.prediction}
+                      </span>
+                    </td>
+                    <td className="tabular-nums">{Number(item.riskScore || 0).toFixed(2)}</td>
+                    <td style={{ color: 'var(--text-secondary)' }}>
+                      {new Date(item.timestamp).toLocaleTimeString()}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

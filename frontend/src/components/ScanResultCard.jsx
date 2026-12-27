@@ -132,29 +132,7 @@ export default function ScanResultCard({
   }
 
   if (!result) {
-    if (!emptyMessage) return null;
-    return (
-      <div
-        className="card"
-        style={{
-          marginTop: noMarginTop ? 0 : 20,
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'center',
-          alignItems: 'center',
-          textAlign: 'center',
-          minHeight: 230,
-          color: 'var(--text-muted)',
-          gap: 10,
-        }}
-      >
-        <span className="kpi-icon-box" style={{ width: 44, height: 44, borderRadius: 12 }}>
-          <ShieldAlert size={22} color="var(--accent-primary)" />
-        </span>
-        <div style={{ fontWeight: 700, fontSize: 14.5, color: 'var(--text-primary)' }}>Analysis Result</div>
-        <div style={{ fontSize: 12.5, maxWidth: 340, lineHeight: 1.55 }}>{emptyMessage}</div>
-      </div>
-    );
+    return null;
   }
 
   const statusMeta = resolveStatusMeta(result);
@@ -214,11 +192,11 @@ export default function ScanResultCard({
     >
       <div className="card-title" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span className="kpi-icon-box" style={{ borderColor: statusMeta.borderColor }}>
-            <StatusIcon size={18} color={statusMeta.color} />
-          </span>
+          <StatusIcon size={18} color={statusMeta.color} />
           <div>
-            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>Analysis Verdict</div>
+            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', fontFamily: 'var(--font-display)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+              Analysis Verdict
+            </div>
             <div style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--text-muted)' }}>{statusMeta.subtitle}</div>
           </div>
         </div>
@@ -240,12 +218,12 @@ export default function ScanResultCard({
         </div>
       </div>
 
-      <div className="grid-3" style={{ marginBottom: 18 }}>
+      <div className="tf-verdict-metrics" style={{ marginBottom: 18 }}>
         {/* SVG Risk Gauge + Scale Bar */}
         <div
           style={{
             padding: 14,
-            borderRadius: 12,
+            borderRadius: 3,
             background: 'var(--bg-subtle)',
             border: '1px solid var(--border-color)',
             display: 'flex',
@@ -308,7 +286,7 @@ export default function ScanResultCard({
         <div
           style={{
             padding: 14,
-            borderRadius: 12,
+            borderRadius: 3,
             background: 'var(--bg-subtle)',
             border: '1px solid var(--border-color)',
             display: 'flex',
@@ -324,13 +302,13 @@ export default function ScanResultCard({
           <div className="kpi-value tabular-nums" style={{ fontSize: 21 }}>
             {hasConfidence ? `${confidencePct.toFixed(2)}%` : 'N/A'}
           </div>
-          <div style={{ height: 5, borderRadius: 999, background: 'color-mix(in srgb, var(--text-muted) 18%, transparent)', overflow: 'hidden' }}>
+          <div style={{ height: 4, borderRadius: 2, background: 'color-mix(in srgb, var(--text-muted) 18%, transparent)', overflow: 'hidden' }}>
             <div
               style={{
                 width: `${hasConfidence ? confidencePct : 0}%`,
                 height: '100%',
                 background: 'var(--accent-primary)',
-                borderRadius: 999,
+                borderRadius: 2,
               }}
             />
           </div>
@@ -343,7 +321,7 @@ export default function ScanResultCard({
         <div
           style={{
             padding: 14,
-            borderRadius: 12,
+            borderRadius: 3,
             background: 'var(--bg-subtle)',
             border: '1px solid var(--border-color)',
             display: 'flex',
@@ -393,7 +371,7 @@ export default function ScanResultCard({
                   fontSize: 13,
                   color: 'var(--text-secondary)',
                   padding: '9px 12px',
-                  borderRadius: 9,
+                  borderRadius: 3,
                   background: 'var(--bg-subtle)',
                   border: '1px solid var(--border-color)',
                   display: 'flex',

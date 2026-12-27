@@ -96,13 +96,13 @@ export default function LiveSocPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+      <div className="page-header-row">
         <div>
-          <h2 style={{ fontSize: 20, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Radio size={20} color="var(--accent-primary)" />
+          <h1 className="page-heading">
+            <Radio size={18} color="var(--accent-text)" />
             Real-Time SOC Monitoring
-          </h2>
-          <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
+          </h1>
+          <p className="page-subheading">
             Live WebSocket telemetry stream for incoming URL, Email, and Network scans.
           </p>
         </div>
@@ -157,21 +157,21 @@ export default function LiveSocPage() {
         <div className="card kpi-card">
           <div className="kpi-head">
             <span className="kpi-label">Total Logged Events</span>
-            <span className="kpi-icon-box"><Radio size={15} color="var(--accent-primary)" /></span>
+            <Radio size={15} color="var(--accent-text)" />
           </div>
           <div className="kpi-value">{overview?.total_events ?? events.length}</div>
         </div>
         <div className="card kpi-card">
           <div className="kpi-head">
             <span className="kpi-label">Active Incidents</span>
-            <span className="kpi-icon-box"><ShieldAlert size={15} color="var(--status-warn)" /></span>
+            <ShieldAlert size={15} color="var(--status-warn)" />
           </div>
           <div className="kpi-value">{overview?.active_incidents ?? overview?.total_incidents ?? 0}</div>
         </div>
         <div className="card kpi-card">
           <div className="kpi-head">
             <span className="kpi-label">Threat Events</span>
-            <span className="kpi-icon-box"><ShieldAlert size={15} color="var(--status-danger)" /></span>
+            <ShieldAlert size={15} color="var(--status-danger)" />
           </div>
           <div className="kpi-value" style={{ color: 'var(--status-danger)' }}>{threatCount}</div>
         </div>
@@ -181,10 +181,10 @@ export default function LiveSocPage() {
       <div className="card">
         <div className="card-title">
           <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <ShieldAlert size={16} color="var(--accent-primary)" />
+            <ShieldAlert size={16} color="var(--accent-text)" />
             Live Detection Stream ({events.length})
           </span>
-          <span className="badge badge-info">WebSocket /socket.io</span>
+          <span className="badge badge-muted mono-text">WebSocket /socket.io</span>
         </div>
 
         {events.length === 0 ? (

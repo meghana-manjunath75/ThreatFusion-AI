@@ -12,11 +12,11 @@ import { useTheme } from '../context/ThemeContext';
 import { fetchThreatGraph } from '../services/api';
 
 const NODE_COLORS = {
-  incident: { bg: '#dc2626', border: '#991b1b', text: '#ffffff' },
-  email: { bg: '#4f46e5', border: '#3730a3', text: '#ffffff' },
-  url: { bg: '#0284c7', border: '#0369a1', text: '#ffffff' },
-  network: { bg: '#7c3aed', border: '#5b21b6', text: '#ffffff' },
-  indicator: { bg: '#d97706', border: '#92400e', text: '#ffffff' },
+  incident: { bg: '#b91c1c', border: '#ef4444', text: '#ffffff' },
+  email: { bg: '#1e293b', border: '#94a3b8', text: '#f8fafc' },
+  url: { bg: '#0d7a3e', border: '#22ff66', text: '#ffffff' },
+  network: { bg: '#0f766e', border: '#10b981', text: '#ffffff' },
+  indicator: { bg: '#b45309', border: '#f59e0b', text: '#ffffff' },
 };
 
 export default function ThreatGraphPage() {
@@ -60,13 +60,13 @@ export default function ThreatGraphPage() {
         style: {
           background: palette.bg,
           color: palette.text,
-          border: `2px solid ${palette.border}`,
-          borderRadius: '10px',
+          border: `1.5px solid ${palette.border}`,
+          borderRadius: '3px',
           padding: '8px 12px',
           fontSize: '12px',
           fontWeight: 600,
           width: 215,
-          boxShadow: '0 4px 12px rgba(0,0,0,0.12)',
+          boxShadow: 'var(--shadow-card)',
         },
       };
     });
@@ -85,19 +85,19 @@ export default function ThreatGraphPage() {
         strokeWidth: 2,
       },
       labelStyle: { fontSize: 10, fill: isDark ? '#cbd5e1' : '#334155', fontWeight: 600 },
-      labelBgStyle: { fill: isDark ? '#0f172a' : '#ffffff', fillOpacity: 0.85 },
+      labelBgStyle: { fill: isDark ? '#0b0d11' : '#ffffff', fillOpacity: 0.9 },
     }));
   }, [graphData.edges, isDark]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+      <div className="page-header-row">
         <div>
-          <h2 style={{ fontSize: 20, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Share2 size={20} color="var(--accent-primary)" />
+          <h1 className="page-heading">
+            <Share2 size={18} color="var(--accent-text)" />
             Interactive Threat Relationship Graph
-          </h2>
-          <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
+          </h1>
+          <p className="page-subheading">
             Visualizes evidence-backed connections between incidents, detection events, and shared indicators.
           </p>
         </div>
@@ -145,14 +145,14 @@ export default function ThreatGraphPage() {
       <div className="card" style={{ padding: '10px 16px', display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
         <span className="kpi-label">Node Legend:</span>
         {[
-          { label: 'Incident', color: '#ef4444' },
-          { label: 'Email', color: '#6366f1' },
-          { label: 'URL', color: '#0ea5e9' },
-          { label: 'Network', color: '#8b5cf6' },
-          { label: 'Indicator', color: '#f59e0b' },
+          { label: 'Incident', color: NODE_COLORS.incident.border },
+          { label: 'Email', color: NODE_COLORS.email.border },
+          { label: 'URL', color: NODE_COLORS.url.border },
+          { label: 'Network', color: NODE_COLORS.network.border },
+          { label: 'Indicator', color: NODE_COLORS.indicator.border },
         ].map((item) => (
           <span key={item.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600 }}>
-            <span style={{ width: 10, height: 10, borderRadius: 3, background: item.color }} />
+            <span style={{ width: 9, height: 9, borderRadius: 2, background: item.color }} />
             <span>{item.label}</span>
           </span>
         ))}
@@ -189,8 +189,8 @@ export default function ThreatGraphPage() {
               />
               <Controls />
               <MiniMap
-                maskColor={isDark ? 'rgba(6, 11, 22, 0.72)' : 'rgba(241, 245, 249, 0.72)'}
-                style={{ backgroundColor: isDark ? '#0b1221' : '#f8fafc', border: '1px solid var(--border-color)' }}
+                maskColor={isDark ? 'rgba(5, 6, 8, 0.78)' : 'rgba(245, 244, 240, 0.78)'}
+                style={{ backgroundColor: isDark ? '#0b0d11' : '#ffffff', border: '1px solid var(--border-color)' }}
               />
             </ReactFlow>
           )}
@@ -222,7 +222,7 @@ export default function ThreatGraphPage() {
                     className="mono-text"
                     style={{
                       padding: 10,
-                      borderRadius: 8,
+                      borderRadius: 3,
                       background: 'var(--bg-subtle)',
                       border: '1px solid var(--border-color)',
                       overflowX: 'auto',
@@ -247,7 +247,7 @@ export default function ThreatGraphPage() {
                     key={idx}
                     style={{
                       padding: '8px 10px',
-                      borderRadius: 8,
+                      borderRadius: 3,
                       background: 'var(--bg-subtle)',
                       border: '1px solid var(--border-color)',
                       fontSize: 12,

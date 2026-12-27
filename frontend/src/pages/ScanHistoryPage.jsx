@@ -51,12 +51,26 @@ export default function ScanHistoryPage() {
   };
 
   return (
-    <div className="card">
-      <div className="card-title" style={{ flexWrap: 'wrap', gap: 12 }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <History size={18} color="var(--accent-primary)" />
-          Local Scan History ({filtered.length})
-        </span>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div className="page-header-row">
+        <div>
+          <h1 className="page-heading">
+            <History size={18} color="var(--accent-text)" />
+            Local Scan History Ledger
+          </h1>
+          <p className="page-subheading">
+            Search, filter, and export locally recorded detection verdicts. Email bodies are redacted automatically.
+          </p>
+        </div>
+        <span className="badge badge-info mono-text">{filtered.length} Shown</span>
+      </div>
+
+      <div className="card">
+        <div className="card-title" style={{ flexWrap: 'wrap', gap: 12 }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <History size={18} color="var(--accent-text)" />
+            Scan Records ({filtered.length})
+          </span>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <div style={{ position: 'relative', width: 200 }}>
@@ -176,6 +190,7 @@ export default function ScanHistoryPage() {
           addToast('Local scan history cleared.', 'info');
         }}
       />
+      </div>
     </div>
   );
 }

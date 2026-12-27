@@ -45,14 +45,14 @@ export default function ThemeCustomizerModal({ open, onClose }) {
                 className={`btn btn-sm ${theme.mode === 'light' ? 'btn-primary' : 'btn-ghost'}`}
                 onClick={() => updateTheme({ mode: 'light' })}
               >
-                <Sun size={14} /> Light Commercial
+                <Sun size={14} /> Light Ivory
               </button>
               <button
                 type="button"
                 className={`btn btn-sm ${theme.mode === 'dark' ? 'btn-primary' : 'btn-ghost'}`}
                 onClick={() => updateTheme({ mode: 'dark' })}
               >
-                <Moon size={14} /> Dark SOC
+                <Moon size={14} /> Dark Matte
               </button>
             </div>
           </div>
@@ -100,32 +100,37 @@ export default function ThemeCustomizerModal({ open, onClose }) {
             <div className="label">Commercial Accent Palettes</div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               {ACCENT_PRESETS.map((preset) => {
+                const targetPrimary = theme.mode === 'light' && preset.lightPrimary ? preset.lightPrimary : preset.primary;
+                const targetSecondary = theme.mode === 'light' && preset.lightSecondary ? preset.lightSecondary : preset.secondary;
                 const selected =
-                  theme.primaryAccent.toLowerCase() === preset.primary.toLowerCase() &&
-                  theme.secondaryAccent.toLowerCase() === preset.secondary.toLowerCase();
+                  (theme.primaryAccent.toLowerCase() === targetPrimary.toLowerCase() ||
+                    theme.primaryAccent.toLowerCase() === preset.primary.toLowerCase()) &&
+                  (theme.secondaryAccent.toLowerCase() === targetSecondary.toLowerCase() ||
+                    theme.secondaryAccent.toLowerCase() === preset.secondary.toLowerCase());
                 return (
                   <button
                     key={preset.name}
                     type="button"
                     className="btn btn-ghost btn-sm"
                     style={{
-                      borderColor: selected ? preset.primary : undefined,
+                      borderColor: selected ? targetPrimary : undefined,
                       background: selected ? 'color-mix(in srgb, var(--accent-primary) 9%, transparent)' : undefined,
                       color: 'var(--text-primary)',
                     }}
                     onClick={() =>
                       updateTheme({
-                        primaryAccent: preset.primary,
-                        secondaryAccent: preset.secondary,
+                        primaryAccent: targetPrimary,
+                        secondaryAccent: targetSecondary,
                       })
                     }
                   >
                     <span
                       style={{
-                        width: 12,
-                        height: 12,
-                        borderRadius: '50%',
-                        background: `linear-gradient(135deg, ${preset.primary}, ${preset.secondary})`,
+                        width: 11,
+                        height: 11,
+                        borderRadius: 2,
+                        background: targetPrimary,
+                        border: '1px solid var(--border-strong)',
                       }}
                     />
                     {preset.name}

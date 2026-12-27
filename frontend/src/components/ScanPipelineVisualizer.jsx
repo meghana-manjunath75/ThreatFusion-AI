@@ -77,10 +77,8 @@ export default function ScanPipelineVisualizer({
       aria-label="Scan request in progress"
     >
       <div className="card-title" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-          <span className="kpi-icon-box" style={{ borderColor: 'color-mix(in srgb, var(--accent-primary) 40%, transparent)' }}>
-            <Icon size={17} color="var(--accent-primary)" />
-          </span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Icon size={16} color="var(--accent-text)" />
           <span>{MODE_TITLE[mode] || 'Scanning Payload'}</span>
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -107,7 +105,7 @@ export default function ScanPipelineVisualizer({
         <div className="tf-email-scan-box">
           <div className="tf-beam-strip-y" aria-hidden="true" />
           <div className="tf-email-scan-meta">
-            <span className="badge badge-violet">Message Inspection Active</span>
+            <span className="badge badge-info">Message Inspection Active</span>
             <span className="mono-text" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
               {extractedLinks.length} link(s) detected in input
             </span>

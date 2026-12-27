@@ -16,9 +16,9 @@ const TOOLTIP_STYLE = {
   backgroundColor: 'var(--tooltip-bg)',
   color: 'var(--tooltip-text)',
   border: '1px solid var(--border-strong)',
-  borderRadius: 10,
+  borderRadius: 3,
   boxShadow: 'var(--shadow-elevated)',
-  fontSize: 12.5,
+  fontSize: 12,
 };
 
 export default function ExplainableAIPanel({ explanation }) {
@@ -37,10 +37,10 @@ export default function ExplainableAIPanel({ explanation }) {
     <div className="card" style={{ marginTop: 18 }}>
       <div className="card-title" style={{ flexWrap: 'wrap' }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Brain size={18} color="var(--accent-secondary)" />
+          <Brain size={16} color="var(--accent-text)" />
           Explainable AI — Local Feature Contributions
         </span>
-        <span className="badge badge-violet mono-text">{explanation.method}</span>
+        <span className="badge badge-muted mono-text">{explanation.method}</span>
       </div>
 
       <div className="alert-info" style={{ marginBottom: 14 }}>
@@ -68,7 +68,7 @@ export default function ExplainableAIPanel({ explanation }) {
                     item.payload.fullName,
                   ]}
                 />
-                <Bar dataKey="contribution" radius={[3, 3, 3, 3]}>
+                <Bar dataKey="contribution" radius={[3, 3, 3, 3]} animationBegin={0} animationDuration={350}>
                   {chartData.map((entry, idx) => (
                     <Cell key={idx} fill={entry.contribution >= 0 ? 'var(--status-danger)' : 'var(--status-safe)'} />
                   ))}

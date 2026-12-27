@@ -46,15 +46,8 @@ export default function AuthModal() {
         {displayError && (
           <div
             role="alert"
-            style={{
-              background: 'rgba(220, 38, 38, 0.12)',
-              border: '1px solid var(--status-danger)',
-              color: 'var(--status-danger)',
-              padding: '8px 12px',
-              borderRadius: 8,
-              fontSize: 13,
-              marginBottom: 12,
-            }}
+            className="alert-error"
+            style={{ marginBottom: 12, fontSize: 13 }}
           >
             {displayError}
           </div>
@@ -66,19 +59,12 @@ export default function AuthModal() {
             <input
               id="dashboardApiKeyInput"
               type="password"
+              className="input"
               autoComplete="off"
               value={apiKeyInput}
               onChange={(e) => setApiKeyInput(e.target.value)}
               placeholder="Enter THREATFUSION_API_KEY"
               disabled={submitting}
-              style={{
-                padding: '10px 12px',
-                borderRadius: 8,
-                border: '1px solid var(--border-color)',
-                background: 'var(--bg-secondary)',
-                color: 'var(--text-primary)',
-                fontSize: 14,
-              }}
             />
           </label>
 

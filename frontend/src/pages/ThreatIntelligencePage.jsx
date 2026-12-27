@@ -159,12 +159,13 @@ export default function ThreatIntelligencePage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+      <div className="page-header-row">
         <div>
-          <h2 style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)' }}>
+          <h1 className="page-heading">
+            <ShieldAlert size={18} color="var(--accent-text)" />
             Unified Threat Intelligence Engine
-          </h2>
-          <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
+          </h1>
+          <p className="page-subheading">
             Evidence-based cross-module correlation across Email, URL, and Network intrusion telemetry.
           </p>
         </div>
@@ -186,28 +187,28 @@ export default function ThreatIntelligencePage() {
         <div className="card kpi-card">
           <div className="kpi-head">
             <span className="kpi-label">Total Events</span>
-            <span className="kpi-icon-box"><Shield size={16} color="var(--accent-primary)" /></span>
+            <Shield size={15} color="var(--accent-text)" />
           </div>
           <div className="kpi-value">{overview?.total_events ?? 0}</div>
         </div>
         <div className="card kpi-card">
           <div className="kpi-head">
             <span className="kpi-label">Correlated Incidents</span>
-            <span className="kpi-icon-box"><ShieldAlert size={16} color="var(--status-warn)" /></span>
+            <ShieldAlert size={15} color="var(--status-warn)" />
           </div>
           <div className="kpi-value">{overview?.total_incidents ?? 0}</div>
         </div>
         <div className="card kpi-card">
           <div className="kpi-head">
             <span className="kpi-label">High / Critical</span>
-            <span className="kpi-icon-box"><AlertTriangle size={16} color="var(--status-danger)" /></span>
+            <AlertTriangle size={15} color="var(--status-danger)" />
           </div>
           <div className="kpi-value" style={{ color: 'var(--status-danger)' }}>{highCriticalCount}</div>
         </div>
         <div className="card kpi-card">
           <div className="kpi-head">
             <span className="kpi-label">Tracked Indicators</span>
-            <span className="kpi-icon-box"><Link2 size={16} color="var(--accent-secondary)" /></span>
+            <Link2 size={15} color="var(--accent-text)" />
           </div>
           <div className="kpi-value">{overview?.total_indicators ?? 0}</div>
         </div>
@@ -217,10 +218,10 @@ export default function ThreatIntelligencePage() {
       <div className="card">
         <div className="card-title">
           <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Search size={16} color="var(--accent-primary)" />
+            <Search size={15} color="var(--accent-text)" />
             Cross-Module Indicator Correlation Lookup
           </span>
-          <span className="badge badge-info">POST /api/intelligence/correlate</span>
+          <span className="badge badge-muted mono-text">POST /api/intelligence/correlate</span>
         </div>
         <form onSubmit={handleCorrelate} style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <input
@@ -251,7 +252,7 @@ export default function ThreatIntelligencePage() {
                 {new Set((correlateResult.matched_events || []).map((e) => e.incident_id).filter(Boolean)).size}
               </strong>
             </div>
-            <span className="badge badge-violet">
+            <span className="badge badge-info">
               {(correlateResult.count ?? 0) >= 2
                 ? 'CORRELATED'
                 : (correlateResult.count ?? 0) === 1
@@ -387,7 +388,7 @@ export default function ThreatIntelligencePage() {
                         key={idx}
                         style={{
                           padding: '9px 12px',
-                          borderRadius: 9,
+                          borderRadius: 3,
                           background: 'var(--bg-subtle)',
                           border: '1px solid var(--border-color)',
                           fontSize: 12.5,
@@ -476,7 +477,7 @@ export default function ThreatIntelligencePage() {
       </div>
 
       {/* Saved Tested Data & Candidate Model Training */}
-      <div className="card">
+      <div className="card" style={{ marginBottom: 24 }}>
         <div className="card-title" style={{ flexWrap: 'wrap' }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Database size={16} color="var(--accent-primary)" />

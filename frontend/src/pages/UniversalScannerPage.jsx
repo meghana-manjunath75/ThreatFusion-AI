@@ -8,14 +8,14 @@ export default function UniversalScannerPage() {
       <div className="page-header-row">
         <div>
           <h1 className="page-heading">
-            <Sparkles size={20} className="accent-icon" />
-            Universal Multi-Vector Scanner
+            <Sparkles size={18} color="var(--accent-text)" />
+            Universal Threat Scanner
           </h1>
           <p className="page-subheading">
             Automatic classification router dispatching URLs, Email payloads, and CIC-IDS2017 network flows to their dedicated ML engines.
           </p>
         </div>
-        <span className="badge badge-info mono-text">POST /api/scan/auto</span>
+        <span className="badge badge-muted mono-text">POST /api/scan/auto</span>
       </div>
 
       <SmartScannerCard />
