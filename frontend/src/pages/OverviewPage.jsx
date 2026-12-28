@@ -29,10 +29,8 @@ export default function OverviewPage({ onNavigate }) {
     { id: 'network', name: 'Network XGBoost', model: health.modules?.network?.model_version || 'network_xgb_v1', icon: Network },
   ];
   const kpis = [
-    { label: 'Detection Accuracy', value: '—', note: 'Metric not exposed by API', icon: ShieldCheck, tone: 'green' },
-    { label: 'Average Scan Time', value: '—', note: 'Metric not exposed by API', icon: Zap, tone: 'green' },
-    { label: 'Threats Detected', value: threats, note: `${total} session scans analysed`, icon: ShieldAlert, tone: 'green' },
-    { label: 'Monitoring Active', value: health.status === 'healthy' ? 'Online' : 'Offline', note: `${ready}/3 detection engines ready`, icon: Radio, tone: 'green' },
+    { label: 'Threats detected', value: threats, note: `${total} scans`, icon: ShieldAlert, tone: 'green' },
+    { label: 'System status', value: health.status === 'healthy' ? 'Online' : 'Offline', note: `${ready}/3 engines ready`, icon: Radio, tone: 'green' },
   ];
 
   return <div className="tf-dashboard">
