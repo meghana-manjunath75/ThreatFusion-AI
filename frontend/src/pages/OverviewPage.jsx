@@ -1,6 +1,6 @@
 import React from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Activity, ArrowRight, Globe, Mail, Network, ShieldCheck, Zap, Radio, ShieldAlert } from 'lucide-react';
+import { Activity, ArrowRight, Globe, Mail, Network, ShieldCheck, Zap, Radio, ShieldAlert, ScanLine, Cpu, Github, BookOpen } from 'lucide-react';
 import SmartScannerCard from '../components/SmartScannerCard';
 import { useScanHistory } from '../context/ScanHistoryContext';
 
@@ -28,9 +28,20 @@ export default function OverviewPage({ onNavigate }) {
     { id: 'email', name: 'Email TF-IDF', model: health.modules?.email?.model_version || 'email_tfidf_lr_v1', icon: Mail },
     { id: 'network', name: 'Network XGBoost', model: health.modules?.network?.model_version || 'network_xgb_v1', icon: Network },
   ];
+  // Accuracy is intentionally not shown: the live API does not expose a validated
+  // model-evaluation accuracy metric. Scan totals reflect the saved dashboard history.
+  const systemStatus = health.status === 'healthy'
+    ? 'Online'
+    : health.status === 'degraded'
+      ? 'Degraded'
+      : health.status === 'checking'
+        ? 'Checking'
+        : 'Offline';
   const kpis = [
-    { label: 'Threats detected', value: threats, note: `${total} scans`, icon: ShieldAlert, tone: 'green' },
-    { label: 'System status', value: health.status === 'healthy' ? 'Online' : 'Offline', note: `${ready}/3 engines ready`, icon: Radio, tone: 'green' },
+    { label: 'Threats Detected', value: threats, note: 'Saved scan history', icon: ShieldAlert, tone: 'green' },
+    { label: 'System Status', value: systemStatus, note: 'Unified backend health', icon: Radio, tone: 'green' },
+    { label: 'Engines Online', value: `${ready}/3`, note: 'URL · Email · Network', icon: Cpu, tone: 'green' },
+    { label: 'Total Scans', value: total, note: 'Recorded in this dashboard', icon: ScanLine, tone: 'green' },
   ];
 
   return <div className="tf-dashboard">
@@ -76,5 +87,33 @@ export default function OverviewPage({ onNavigate }) {
         <button className="tf-text-action tf-diagnostics-link" onClick={()=>onNavigate('health')}>System diagnostics <ArrowRight size={14}/></button>
       </div>
     </section>
+
+    <footer className="tf-about-footer" aria-labelledby="tf-about-title">
+      <div className="tf-about-intro">
+        <span className="tf-about-mark"><ShieldCheck size={18}/></span>
+        <div>
+          <h2 id="tf-about-title">About ThreatFusion AI</h2>
+          <p>ThreatFusion AI is an AI-powered cybersecurity threat detection platform designed to identify and analyse potential cyber threats across multiple input types. It helps users examine suspicious inputs, surface potential threats and better understand security risks.</p>
+        </div>
+      </div>
+      <div className="tf-about-details">
+        <div className="tf-about-detail">
+          <strong>Detection capabilities</strong>
+          <span>Malicious URL Detection · Email Phishing Detection · Network Intrusion Detection</span>
+        </div>
+        <div className="tf-about-detail">
+          <strong>Project purpose</strong>
+          <span>Multi-vector threat identification and explainable security analysis.</span>
+        </div>
+        <div className="tf-about-detail">
+          <strong>Technology</strong>
+          <span>React · Vite · Python · Flask · scikit-learn · XGBoost · SQLite · Flask-SocketIO</span>
+        </div>
+        <div className="tf-about-links">
+          <a href="https://github.com/meghana-manjunath75/ThreatFusion-AI" target="_blank" rel="noreferrer"><Github size={14}/> Repository <ArrowRight size={12}/></a>
+          <a href="https://github.com/meghana-manjunath75/ThreatFusion-AI/blob/dashboard-redesign/docs/OPERATOR_RUNBOOK.md" target="_blank" rel="noreferrer"><BookOpen size={14}/> Documentation <ArrowRight size={12}/></a>
+        </div>
+      </div>
+    </footer>
   </div>;
 }
