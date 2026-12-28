@@ -1,6 +1,6 @@
 import React from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Activity, ArrowRight, Globe, Mail, Network, ShieldCheck, Zap, Radio, ShieldAlert, ScanLine, Cpu, Github, BookOpen } from 'lucide-react';
+import { Activity, ArrowRight, Globe, Mail, Network, ShieldCheck, Zap, Radio, ShieldAlert, ScanLine, Cpu, BookOpen } from 'lucide-react';
 import SmartScannerCard from '../components/SmartScannerCard';
 import { useScanHistory } from '../context/ScanHistoryContext';
 
@@ -110,7 +110,7 @@ export default function OverviewPage({ onNavigate }) {
           <span>React · Vite · Python · Flask · scikit-learn · XGBoost · SQLite · Flask-SocketIO</span>
         </div>
         <div className="tf-about-links">
-          <a href="https://github.com/meghana-manjunath75/ThreatFusion-AI" target="_blank" rel="noreferrer"><Github size={14}/> Repository <ArrowRight size={12}/></a>
+          <a href="https://github.com/meghana-manjunath75/ThreatFusion-AI" target="_blank" rel="noreferrer"><Globe size={14}/> Repository <ArrowRight size={12}/></a>
           <a href="https://github.com/meghana-manjunath75/ThreatFusion-AI/blob/dashboard-redesign/docs/OPERATOR_RUNBOOK.md" target="_blank" rel="noreferrer"><BookOpen size={14}/> Documentation <ArrowRight size={12}/></a>
         </div>
       </div>
