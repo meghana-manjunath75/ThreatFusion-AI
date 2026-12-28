@@ -14,7 +14,6 @@ export default function OverviewPage({ onNavigate }) {
   const { history = [], health = {} } = useScanHistory();
   const total = history.length;
   const threats = history.filter(x => x.isThreat).length;
-  const safe = total - threats;
   const ready = Object.values(health.modules || {}).filter(x => x?.available).length;
   const latest = history.slice(0, 5);
   const timeline = [...history].reverse().reduce((acc, item) => {
@@ -30,10 +29,10 @@ export default function OverviewPage({ onNavigate }) {
     { id: 'network', name: 'Network XGBoost', model: health.modules?.network?.model_version || 'network_xgb_v1', icon: Network },
   ];
   const kpis = [
-    { label: 'Scans this session', value: total, note: 'Total analysed inputs', icon: ShieldCheck, tone: 'green' },
-    { label: 'Threats detected', value: threats, note: 'Flagged for review', icon: ShieldAlert, tone: 'red' },
-    { label: 'Safe inputs', value: safe, note: 'Classified as benign', icon: Activity, tone: 'green' },
-    { label: 'Engines online', value: `${ready}/3`, note: 'Live backend readiness', icon: Zap, tone: 'green' },
+    { label: 'Detection Accuracy', value: '—', note: 'Metric not exposed by API', icon: ShieldCheck, tone: 'green' },
+    { label: 'Average Scan Time', value: '—', note: 'Metric not exposed by API', icon: Zap, tone: 'green' },
+    { label: 'Threats Detected', value: threats, note: `${total} session scans analysed`, icon: ShieldAlert, tone: 'green' },
+    { label: 'Monitoring Active', value: health.status === 'healthy' ? 'Online' : 'Offline', note: `${ready}/3 detection engines ready`, icon: Radio, tone: 'green' },
   ];
 
   return <div className="tf-dashboard">
