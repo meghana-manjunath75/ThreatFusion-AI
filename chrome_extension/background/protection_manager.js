@@ -15,6 +15,7 @@ import {
   appendScanHistory,
   getCustomBlocklist,
   getSettings,
+  incrementEmailStats,
   setTabStatus,
 } from '../services/storage_service.js';
 import { analyzeUrlWithCache, isScannableUrl } from '../services/url_analyzer.js';
@@ -323,4 +324,12 @@ export async function evaluateEmailPayload({
   }
 
   return res;
+}
+
+export async function recordEmailMovedToSpam() {
+  return incrementEmailStats({ emailsMovedToSpam: 1 });
+}
+
+export async function recordEmailMovedToTrash() {
+  return incrementEmailStats({ emailsMovedToTrash: 1 });
 }

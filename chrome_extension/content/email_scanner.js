@@ -335,8 +335,11 @@
     const emailCls = String(result?.emailClassification || '').toUpperCase();
     const emailCat = String(result?.emailCategory || cls).toUpperCase();
     const isSafe = cls === 'SAFE' && emailCat !== 'SPAM';
-    const isPhishing = cls === 'MALICIOUS' || emailCls === 'PHISHING' || emailCat === 'FRAUDULENT';
-    const isSuspicious = !isPhishing && (cls === 'SUSPICIOUS' || emailCat === 'MISLEADING' || emailCat === 'SPAM');
+    // Only confirmed MALICIOUS (e.g., verified malicious/restricted URL) renders as confirmed phishing.
+    // UNVERIFIED emails (including ML-only phishing signals without confirmed links) render an accurate amber UNVERIFIED warning.
+    const isPhishing = cls === 'MALICIOUS';
+    const hasUnconfirmedMlSignal = !isPhishing && (emailCls === 'PHISHING' || emailCat === 'FRAUDULENT');
+    const isSuspicious = !isPhishing && cls !== 'UNVERIFIED' && (cls === 'SUSPICIOUS' || emailCat === 'MISLEADING' || emailCat === 'SPAM');
     const isConsentRequired = emailCls === 'CONSENT_REQUIRED' && !isPhishing;
     const isUnavailable = cls === 'SCAN_UNAVAILABLE';
 
@@ -421,6 +424,13 @@
       const rLine = document.createElement('div');
       rLine.textContent = `Risk Score: ${Number(result.risk_score).toFixed(1)}/100`;
       meta.appendChild(rLine);
+    }
+
+    if (hasUnconfirmedMlSignal) {
+      const sigLine = document.createElement('div');
+      sigLine.style.color = '#b45309';
+      sigLine.textContent = 'Note: Unconfirmed ML phishing signal detected; not marked safe or confirmed malicious until verified.';
+      meta.appendChild(sigLine);
     }
 
     const reasons = Array.isArray(result?.reasons) ? result.reasons : [];
@@ -1019,7 +1029,7 @@
     removeStage2Overlay();
 
     const cls = String(data?.classification || 'UNVERIFIED').toUpperCase();
-    const isPhishing = cls === 'MALICIOUS' || String(data?.emailClassification || '').toUpperCase() === 'PHISHING';
+    const isPhishing = cls === 'MALICIOUS';
     const isAdvertisement = Boolean(
       data?.isAdvertisement || String(data?.emailCategory || '').toUpperCase() === 'ADVERTISEMENT'
     );
@@ -1052,7 +1062,8 @@
     head.appendChild(pill);
 
     const headline = document.createElement('div');
-    headline.style.cssText = 'font-size:18px;font-weight:800;margin-bottom:8px;color:#dc2626;';
+    const headlineColor = isPhishing ? '#dc2626' : '#b45309';
+    headline.style.cssText = `font-size:18px;font-weight:800;margin-bottom:8px;color:${headlineColor};`;
     headline.textContent = isPhishing
       ? 'MALICIOUS EMAIL DETECTED — BLOCKED BEFORE PREVIEW'
       : isAdvertisement

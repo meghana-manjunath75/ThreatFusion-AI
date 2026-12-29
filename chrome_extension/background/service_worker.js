@@ -23,7 +23,13 @@ import {
   saveSettings,
 } from '../services/storage_service.js';
 import { initNavigationMonitor } from './navigation_monitor.js';
-import { buildWarningPageUrl, evaluateEmailPayload, evaluateUrlForTab } from './protection_manager.js';
+import {
+  buildWarningPageUrl,
+  evaluateEmailPayload,
+  evaluateUrlForTab,
+  recordEmailMovedToSpam,
+  recordEmailMovedToTrash,
+} from './protection_manager.js';
 import {
   clearMlDynamicRules,
   getDynamicBlockRules,
@@ -115,7 +121,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
         case 'TF_EMAIL_MOVED_TO_SPAM':
         case 'TF_EMAIL_MOVED_TO_TRASH': {
-          const action = message.type.trim() === 'TF_EMAIL_MOVED_TO_TRASH' ? 'moved_to_trash' : 'moved_to_spam';
+          const isTrash = message.type.trim() === 'TF_EMAIL_MOVED_TO_TRASH';
+          const action = isTrash ? 'moved_to_trash' : 'moved_to_spam';
+          if (isTrash) {
+            await recordEmailMovedToTrash();
+          } else {
+            await recordEmailMovedToSpam();
+          }
           const s = await getSettings();
           if (s.telemetryEnabled) {
             sendEmailTelemetry({

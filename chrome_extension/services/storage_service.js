@@ -194,12 +194,36 @@ export async function setDnrSyncStatus(statusObj) {
   return statusObj;
 }
 
+export async function getEmailStats() {
+  const res = await chrome.storage.local.get('tf_email_stats');
+  return {
+    emailsScanned: 0,
+    threatsBlocked: 0,
+    emailsMovedToSpam: 0,
+    emailsMovedToTrash: 0,
+    ...(res.tf_email_stats || {}),
+  };
+}
+
+export async function incrementEmailStats(partial = {}) {
+  const current = await getEmailStats();
+  const next = {
+    emailsScanned: current.emailsScanned + Number(partial.emailsScanned || 0),
+    threatsBlocked: current.threatsBlocked + Number(partial.threatsBlocked || 0),
+    emailsMovedToSpam: current.emailsMovedToSpam + Number(partial.emailsMovedToSpam || 0),
+    emailsMovedToTrash: current.emailsMovedToTrash + Number(partial.emailsMovedToTrash || 0),
+  };
+  await chrome.storage.local.set({ tf_email_stats: next });
+  return next;
+}
+
 export async function clearAllExtensionData() {
   await chrome.storage.local.set({
     tf_url_cache: {},
     tf_scan_history: [],
     tf_blocked_events: [],
     tf_email_alerts: [],
+    tf_email_stats: { emailsScanned: 0, threatsBlocked: 0, emailsMovedToSpam: 0, emailsMovedToTrash: 0 },
     tf_tab_status: {},
   });
 }

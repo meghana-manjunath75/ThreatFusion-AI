@@ -24,8 +24,14 @@ def normalize_scan_event(
 
     if module == "email":
         summary = f"Email scan classified as {pred} (risk {risk_score:.1f}/100)"
+    elif module == "email_extension":
+        action = str(response_payload.get("attack_type") or "").strip()
+        label = target_summary or f"Gmail extension -> {pred}"
+        summary = f"{label}" + (f" [{action}]" if action and action.lower() != pred.lower() else "") + f" (risk {risk_score:.1f}/100)"
     elif module == "url":
         summary = f"URL scan ({target_summary or 'submitted URL'}) -> {pred} (risk {risk_score:.1f}/100)"
+    elif module == "browser_telemetry":
+        summary = f"{target_summary or 'Browser telemetry'} -> {pred} (risk {risk_score:.1f}/100)"
     else:
         atk = response_payload.get("attack_type")
         summary = f"Network scan -> {pred}" + (f" [{atk}]" if atk else "") + f" (risk {risk_score:.1f}/100)"
