@@ -1,17 +1,65 @@
-import React from 'react';
+import React, { useId } from 'react';
 
+/**
+ * ThreatFusion AI unified brand emblem — Hex-Prism Nexus.
+ * Combines a protective hexagonal perimeter, converging network-fusion conduits
+ * forming an architectural T-beam, and an emerald AI threat-detection core.
+ */
 export default function ThreatFusionLogo({ size = 30, className = '' }) {
+  const uid = useId().replace(/:/g, '');
+  const bgId = `tf-hex-bg-${uid}`;
+  const rimId = `tf-hex-rim-${uid}`;
+  const glowId = `tf-core-glow-${uid}`;
+
   return (
-    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" className={className} role="img" aria-label="ThreatFusion AI">
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      role="img"
+      aria-label="ThreatFusion AI"
+    >
       <defs>
-        <linearGradient id="tf-shield-fill" x1="8" y1="5" x2="40" y2="44" gradientUnits="userSpaceOnUse"><stop stopColor="#102B4B"/><stop offset="1" stopColor="#071629"/></linearGradient>
-        <linearGradient id="tf-shield-stroke" x1="8" y1="5" x2="40" y2="42" gradientUnits="userSpaceOnUse"><stop stopColor="#58B9FF"/><stop offset="1" stopColor="#20D4D2"/></linearGradient>
-        <linearGradient id="tf-monogram" x1="15" y1="15" x2="33" y2="34" gradientUnits="userSpaceOnUse"><stop stopColor="#FFFFFF"/><stop offset="1" stopColor="#9FE8FF"/></linearGradient>
+        <linearGradient id={bgId} x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#131B22" />
+          <stop offset="100%" stopColor="#070A0E" />
+        </linearGradient>
+        <linearGradient id={rimId} x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#22FF66" />
+          <stop offset="100%" stopColor="#10B981" />
+        </linearGradient>
+        <radialGradient id={glowId} cx="32" cy="32" r="24" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#22FF66" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="#22FF66" stopOpacity="0" />
+        </radialGradient>
       </defs>
-      <path d="M24 3.5 41 9.7v12.1c0 10.4-6.7 18.6-17 22.7C13.7 40.4 7 32.2 7 21.8V9.7L24 3.5Z" fill="url(#tf-shield-fill)" stroke="url(#tf-shield-stroke)" strokeWidth="2" strokeLinejoin="round"/>
-      <path d="M24 7.2 37.5 12v9.7c0 8.4-5.2 15.2-13.5 18.8-8.3-3.6-13.5-10.4-13.5-18.8V12L24 7.2Z" stroke="#A9DFFF" strokeOpacity=".25"/>
-      <path d="M15.5 16.2h17M24 16.2v17.1M24 23.4h8.4M24 30.2h6.3" stroke="url(#tf-monogram)" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"/>
-      <circle cx="24" cy="34.8" r="1.45" fill="#42D7D4"/>
+
+      {/* Rounded hexagonal protection frame */}
+      <path
+        d="M29.60 4.59 Q32.00 3.20 34.40 4.59 L54.54 16.21 Q56.94 17.60 56.94 20.37 L56.94 43.63 Q56.94 46.40 54.54 47.79 L34.40 59.41 Q32.00 60.80 29.60 59.41 L9.46 47.79 Q7.06 46.40 7.06 43.63 L7.06 20.37 Q7.06 17.60 9.46 16.21 Z"
+        fill={`url(#${bgId})`}
+        stroke={`url(#${rimId})`}
+        strokeWidth="2.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M29.60 4.59 Q32.00 3.20 34.40 4.59 L54.54 16.21 Q56.94 17.60 56.94 20.37 L56.94 43.63 Q56.94 46.40 54.54 47.79 L34.40 59.41 Q32.00 60.80 29.60 59.41 L9.46 47.79 Q7.06 46.40 7.06 43.63 L7.06 20.37 Q7.06 17.60 9.46 16.21 Z"
+        fill={`url(#${glowId})`}
+      />
+
+      {/* Faceted T-beam architecture */}
+      <polygon points="16.5,18 47.5,18 44.2,23.6 19.8,23.6" fill="#F8FAFC" />
+
+      {/* Converging network-security wings */}
+      <polygon points="17.2,27.6 22.6,27.6 28.2,37.8 28.2,46.8 23.8,43.8 23.8,39.2" fill="#D1FAE5" />
+      <polygon points="46.8,27.6 41.4,27.6 35.8,37.8 35.8,46.8 40.2,43.8 40.2,39.2" fill="#D1FAE5" />
+
+      {/* AI threat-detection core prism */}
+      <polygon points="32,26.4 37.2,31.6 32,36.8 26.8,31.6" fill="#22FF66" />
+      <polygon points="32,29.7 33.9,31.6 32,33.5 30.1,31.6" fill="#080C10" />
     </svg>
   );
 }

@@ -75,6 +75,7 @@ export default function Layout({ activePage, onNavigate, children }) {
   const [openPopover, setOpenPopover] = useState(null);
   const [customizerOpen, setCustomizerOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const navRef = useRef(null);
   const controlsRef = useRef(null);
   const { health, history, refreshHealth } = useScanHistory();
   const { authRequired, authenticated, method, error: authError, openAuthModal, logout } = useAuth();
@@ -82,7 +83,9 @@ export default function Layout({ activePage, onNavigate, children }) {
 
   useEffect(() => {
     const onMouseDown = (event) => {
-      if (controlsRef.current && !controlsRef.current.contains(event.target)) setOpenPopover(null);
+      const inNav = navRef.current && navRef.current.contains(event.target);
+      const inControls = controlsRef.current && controlsRef.current.contains(event.target);
+      if (!inNav && !inControls) setOpenPopover(null);
     };
     const onKeyDown = (event) => {
       if (event.key === 'Escape') { setOpenPopover(null); setMobileNavOpen(false); }
@@ -132,7 +135,7 @@ export default function Layout({ activePage, onNavigate, children }) {
           <ThreatFusionLogo size={29} />
           <span>ThreatFusion <b>AI</b></span>
         </button>
-        <nav className="tf-reference-nav" aria-label="Main navigation">
+        <nav className="tf-reference-nav" aria-label="Main navigation" ref={navRef}>
           <button type="button" className={activePage === 'overview' ? 'active' : ''} onClick={() => handleSelectPage('overview')}><Activity size={15}/>Dashboard</button>
           <div className="tf-reference-menu"><button type="button" aria-expanded={openPopover === 'detection'} onClick={() => setOpenPopover(openPopover === 'detection' ? null : 'detection')}>Detection <ChevronDown size={13}/></button>{dropdown('detection', [...NAV_GROUPS[1].items, NAV_GROUPS[0].items[1]])}</div>
           <div className="tf-reference-menu"><button type="button" aria-expanded={openPopover === 'intelligence'} onClick={() => setOpenPopover(openPopover === 'intelligence' ? null : 'intelligence')}>Intelligence <ChevronDown size={13}/></button>{dropdown('intelligence', NAV_GROUPS[2].items)}</div>

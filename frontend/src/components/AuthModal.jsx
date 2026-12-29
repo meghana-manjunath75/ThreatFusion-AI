@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { KeyRound, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import ThreatFusionLogo from './ThreatFusionLogo';
 
 export default function AuthModal() {
   const { modalOpen, closeAuthModal, login, authError, error: ctxError, authenticated } = useAuth();
@@ -30,9 +31,9 @@ export default function AuthModal() {
     <div className="modal-backdrop" onClick={closeAuthModal} role="dialog" aria-modal="true" aria-label="Dashboard API Authentication">
       <div className="modal-card" style={{ maxWidth: 460, width: '92%' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-          <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
-            <KeyRound size={18} />
-            <span>SOC Dashboard Authentication</span>
+          <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 9, margin: 0 }}>
+            <ThreatFusionLogo size={24} />
+            <span>ThreatFusion AI Sign In</span>
           </div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={closeAuthModal} aria-label="Close authentication modal">
             <X size={16} />
