@@ -1,21 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
-  <defs>
-    <linearGradient id="tfShieldGrad" x1="4" y1="3" x2="36" y2="38" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1d4ed8"/>
-      <stop offset="55%" stop-color="#0284c7"/>
-      <stop offset="100%" stop-color="#0f172a"/>
-    </linearGradient>
-    <linearGradient id="tfVortexGrad" x1="11" y1="10" x2="29" y2="29" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98"/>
-      <stop offset="65%" stop-color="#bae6fd" stop-opacity="0.95"/>
-      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.9"/>
-    </linearGradient>
-  </defs>
-  <path d="M20 2.5L34.5 7.75V18.6C34.5 27.9 28.32 34.95 20 37.75C11.68 34.95 5.5 27.9 5.5 18.6V7.75L20 2.5Z" fill="url(#tfShieldGrad)"/>
-  <path d="M20 4.6L32.4 9.1V18.5C32.4 26.6 27.05 32.8 20 35.4C12.95 32.8 7.6 26.6 7.6 18.5V9.1L20 4.6Z" stroke="rgba(255,255,255,0.28)" stroke-width="1"/>
-  <path d="M20 9.6C24.8 9.6 28.7 13.15 29.25 17.85C27.25 15.1 24.3 13.8 21.15 14.35C19.65 14.6 18.55 15.65 18.2 17.05C17.45 13.95 17.95 11.2 20 9.6Z" fill="url(#tfVortexGrad)"/>
-  <path d="M28.15 23.6C25.75 27.75 20.65 29.55 16.25 27.65C19.6 27.3 22.25 25.4 23.35 22.4C23.88 20.95 23.52 19.45 22.52 18.42C25.55 19.32 27.62 21.1 28.15 23.6Z" fill="url(#tfVortexGrad)" fill-opacity="0.92"/>
-  <path d="M11.65 23.15C9.75 18.65 11.4 13.45 15.55 10.95C13.92 13.92 14.2 17.22 16.25 19.68C17.22 20.85 18.7 21.25 20.12 20.9C17.75 23.08 14.35 24 11.65 23.15Z" fill="url(#tfVortexGrad)" fill-opacity="0.86"/>
-  <circle cx="20" cy="19.3" r="3" fill="#e0f2fe" fill-opacity="0.85"/>
-  <circle cx="20" cy="19.3" r="1.45" fill="#ffffff"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+<defs>
+<linearGradient id="shield" x1="8" y1="5" x2="40" y2="44" gradientUnits="userSpaceOnUse"><stop stop-color="#102B4B"/><stop offset="1" stop-color="#071629"/></linearGradient>
+<linearGradient id="edge" x1="8" y1="5" x2="40" y2="42" gradientUnits="userSpaceOnUse"><stop stop-color="#58B9FF"/><stop offset="1" stop-color="#20D4D2"/></linearGradient>
+<linearGradient id="mark" x1="15" y1="15" x2="33" y2="34" gradientUnits="userSpaceOnUse"><stop stop-color="#fff"/><stop offset="1" stop-color="#9FE8FF"/></linearGradient>
+</defs>
+<path d="M24 3.5 41 9.7v12.1c0 10.4-6.7 18.6-17 22.7C13.7 40.4 7 32.2 7 21.8V9.7L24 3.5Z" fill="url(#shield)" stroke="url(#edge)" stroke-width="2" stroke-linejoin="round"/>
+<path d="M24 7.2 37.5 12v9.7c0 8.4-5.2 15.2-13.5 18.8-8.3-3.6-13.5-10.4-13.5-18.8V12L24 7.2Z" stroke="#A9DFFF" stroke-opacity=".25"/>
+<path d="M15.5 16.2h17M24 16.2v17.1M24 23.4h8.4M24 30.2h6.3" stroke="url(#mark)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="34.8" r="1.45" fill="#42D7D4"/></svg>
