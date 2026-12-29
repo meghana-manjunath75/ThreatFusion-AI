@@ -3,7 +3,7 @@
  * updates tab badges, installs DNR block rules for confirmed threats, and sends telemetry.
  */
 
-import { sendBrowserTelemetry } from '../services/api_client.js';
+import { sendBrowserTelemetry, sendEmailTelemetry } from '../services/api_client.js';
 import {
   assessMlBlockingDecision,
   findMatchingBlockedDomain,
@@ -256,35 +256,70 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
   }
 }
 
-export async function evaluateEmailPayload({ subject = '', body = '', links = [] }) {
-  const res = await analyzeEmailContent({ subject, body, links });
+export async function evaluateEmailPayload({
+  messageKey = '',
+  sender = null,
+  subject = '',
+  snippet = '',
+  body = '',
+  links = [],
+  scanScope = 'deep_body',
+  includeExplanation = false,
+} = {}) {
+  const settings = await getSettings();
+  const res = await analyzeEmailContent({
+    messageKey,
+    sender,
+    subject,
+    snippet,
+    body,
+    links,
+    scanScope,
+    includeExplanation,
+  });
   const nowIso = new Date().toISOString();
+  const cls = String(res.classification || 'UNVERIFIED').toUpperCase();
+  const isThreat = ['PHISHING', 'MALICIOUS'].includes(cls) || ['PHISHING', 'MALICIOUS'].includes(String(res.emailResult?.prediction || '').toUpperCase());
+  const suspiciousLinks = res.suspiciousLinks || [];
 
-  if (res.emailResult) {
-    const isThreat = ['PHISHING', 'MALICIOUS'].includes(String(res.emailResult.prediction).toUpperCase());
-    const suspiciousLinks = (res.linkResults || []).filter((l) =>
-      ['PHISHING', 'MALICIOUS'].includes(String(l.prediction).toUpperCase())
-    );
+  if (res.emailResult || res.classification) {
     if (isThreat || suspiciousLinks.length > 0) {
       await appendEmailAlert({
         subjectPreview: subject || 'Gmail Message',
-        prediction: res.emailResult.prediction,
-        risk_score: res.emailResult.risk_score,
-        model_version: res.emailResult.model_version,
+        prediction: res.emailCategory || res.prediction || cls,
+        risk_score: res.risk_score ?? res.emailResult?.risk_score ?? null,
+        model_version: res.emailResult?.model_version || 'email_tfidf_lr_v1',
         suspiciousLinkCount: suspiciousLinks.length,
-        reasons: res.emailResult.reasons || [],
+        reasons: res.reasons || res.emailResult?.reasons || [],
         timestamp: nowIso,
       });
     }
-    await appendScanHistory({
-      module: 'email',
-      url: `Gmail: ${(subject || 'Message').slice(0, 50)}`,
-      prediction: res.emailResult.prediction,
-      risk_score: res.emailResult.risk_score,
-      model_version: res.emailResult.model_version,
-      reasons: res.emailResult.reasons || [],
-      timestamp: nowIso,
-    });
+    if (res.scanScope === 'deep_body' || isThreat) {
+      await appendScanHistory({
+        module: 'email',
+        url: `Gmail: ${(subject || 'Message').slice(0, 50)}`,
+        classification: cls,
+        prediction: res.emailCategory || res.prediction || cls,
+        risk_score: res.risk_score ?? res.emailResult?.risk_score ?? null,
+        model_version: res.emailResult?.model_version || 'email_tfidf_lr_v1',
+        reasons: res.reasons || res.emailResult?.reasons || [],
+        timestamp: nowIso,
+      });
+    }
+    if (settings.telemetryEnabled && (res.scanScope === 'deep_body' || isThreat) && cls !== 'SCAN_UNAVAILABLE') {
+      sendEmailTelemetry({
+        message_key: messageKey,
+        sender: res.senderEmail || res.senderDisplay || 'unknown',
+        subject: res.subjectPreview || subject || '(No Subject)',
+        classification: res.emailCategory || cls,
+        action: 'scanned',
+        action_status: 'completed',
+        risk_score: typeof res.risk_score === 'number' ? res.risk_score : 0,
+        confidence: typeof res.confidence === 'number' ? res.confidence : null,
+        indicators: (res.reasons || []).slice(0, 5),
+        model_version: res.emailResult?.model_version || 'email_tfidf_lr_v1',
+      }).catch(() => {});
+    }
   }
 
   return res;

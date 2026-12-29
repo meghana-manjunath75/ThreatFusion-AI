@@ -130,10 +130,46 @@ export async function sendBrowserTelemetry({ url, category, action, prediction, 
   });
 }
 
-export async function reportFalsePositiveBackend({ url, notes = '', incident_id = 'EXTENSION-FP' }) {
+export async function reportFalsePositiveBackend({ url, notes = '', incident_id = 'EXTENSION-FP', risk_score = null }) {
   return requestJson('/api/extension/false-positive', {
     method: 'POST',
+    body: { url, notes, incident_id, risk_score },
+  });
+}
+
+export async function markNotLegitimateBackend({ url, notes = '', incident_id = 'EXTENSION-NOT-LEGIT' }) {
+  return requestJson('/api/extension/mark-not-legitimate', {
+    method: 'POST',
     body: { url, notes, incident_id },
+  });
+}
+
+export async function sendEmailTelemetry({
+  message_key = '',
+  sender = 'unknown',
+  subject = '(No Subject)',
+  classification = 'UNVERIFIED',
+  action = 'scanned',
+  action_status = 'completed',
+  risk_score = 0,
+  confidence = null,
+  indicators = [],
+  model_version = 'email_tfidf_lr_v1',
+}) {
+  return requestJson('/api/extension/email-telemetry', {
+    method: 'POST',
+    body: {
+      message_key,
+      sender,
+      subject,
+      classification,
+      action,
+      action_status,
+      risk_score,
+      confidence,
+      indicators,
+      model_version,
+    },
   });
 }
 

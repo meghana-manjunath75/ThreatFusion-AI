@@ -12,6 +12,8 @@ const riskEl = document.getElementById('riskValue');
 const reasonsBox = document.getElementById('reasonsBox');
 const rescanBtn = document.getElementById('rescanBtn');
 const openDashboardBtn = document.getElementById('openDashboardBtn');
+const markNotLegitBtn = document.getElementById('markNotLegitBtn');
+const popupActionStatus = document.getElementById('popupActionStatus');
 const recentAlertsList = document.getElementById('recentAlertsList');
 
 let activeTab = null;
@@ -302,5 +304,39 @@ rescanBtn.addEventListener('click', async () => {
 openDashboardBtn.addEventListener('click', () => {
   chrome.tabs.create({ url: chrome.runtime.getURL('dashboard/dashboard.html') });
 });
+
+if (markNotLegitBtn) {
+  markNotLegitBtn.addEventListener('click', async () => {
+    const tab = (await getActiveScannableTab()) || activeTab;
+    const targetUrl = (tab?.url || tab?.pendingUrl || '').trim();
+    if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+      if (popupActionStatus) popupActionStatus.textContent = 'Open an HTTP/HTTPS website to report it.';
+      return;
+    }
+    markNotLegitBtn.disabled = true;
+    markNotLegitBtn.textContent = 'Blocking...';
+    if (popupActionStatus) popupActionStatus.textContent = '';
+    try {
+      const resp = await sendRuntimeMessage({
+        type: 'TF_MARK_NOT_LEGITIMATE',
+        url: targetUrl,
+        notes: 'Reported from ThreatFusion popup.',
+      });
+      if (resp?.ok) {
+        if (popupActionStatus) popupActionStatus.textContent = `Blocked ${resp.data?.domain || 'site'} & synced DNR.`;
+        if (resp.data?.warningUrl && tab?.id != null) {
+          chrome.tabs.update(tab.id, { url: resp.data.warningUrl });
+        }
+      } else {
+        if (popupActionStatus) popupActionStatus.textContent = resp?.error || 'Could not block this URL.';
+      }
+    } catch (err) {
+      if (popupActionStatus) popupActionStatus.textContent = err?.message || 'Action failed.';
+    } finally {
+      markNotLegitBtn.disabled = false;
+      markNotLegitBtn.textContent = 'Mark as Not Legitimate';
+    }
+  });
+}
 
 init();

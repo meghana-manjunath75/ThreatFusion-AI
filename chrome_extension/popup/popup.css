@@ -286,6 +286,28 @@ body {
   gap: 8px;
 }
 
+.btn-row-secondary {
+  margin-top: 7px;
+}
+
+.btn-danger-outline {
+  background: transparent;
+  border-color: rgba(244, 63, 94, 0.42);
+  color: var(--danger);
+}
+
+.btn-danger-outline:hover {
+  background: rgba(244, 63, 94, 0.12);
+  border-color: var(--danger);
+}
+
+.action-status {
+  margin-top: 7px;
+  font-size: 10.5px;
+  color: var(--muted);
+  min-height: 14px;
+}
+
 .btn {
   flex: 1;
   padding: 9px 8px;

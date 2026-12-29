@@ -13,9 +13,12 @@ export const DEFAULT_SETTINGS = {
   strictMode: false,
   urlScanningEnabled: true,
   emailScanningConsent: false, // Explicit opt-in required before inspecting Gmail text
+  autoInboxScanEnabled: true,
+  preOpenProtectionEnabled: true,
+  suspiciousEmailWarningsEnabled: true,
   telemetryEnabled: true,
   blockMaliciousLinks: true,
-  theme: 'light', // Default theme: Light
+  theme: 'dark', // Default theme: Dark (matches Hex-Prism Nexus obsidian palette)
   cacheTtlMinutes: 30,
 };
 
