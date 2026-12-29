@@ -301,6 +301,19 @@ body {
   border-color: var(--danger);
 }
 
+.btn-danger-outline:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+.btn-danger-armed {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+
 .action-status {
   margin-top: 7px;
   font-size: 10.5px;

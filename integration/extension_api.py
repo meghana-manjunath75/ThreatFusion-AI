@@ -12,6 +12,7 @@ from flask import Blueprint, jsonify, request
 from integration.monitoring.event_manager import emit_scan_and_incident_updates
 from integration.storage import db
 from integration.threat_intelligence.incident_manager import process_scan_for_intelligence
+from integration.url_verification import is_protected_block_target
 
 extension_bp = Blueprint("chrome_extension", __name__)
 
@@ -138,9 +139,23 @@ def mark_extension_not_legitimate():
     if not dest_url:
         return jsonify({"status": "error", "error": "Field 'url' is required."}), 400
 
+    parsed = urlparse(dest_url)
+    if parsed.scheme and parsed.scheme.lower() not in {"http", "https"}:
+        return jsonify({"status": "error", "error": "Only HTTP and HTTPS URLs can be blocked."}), 400
+
+    is_protected, protected_host, protected_reason = is_protected_block_target(dest_url)
+    if is_protected:
+        return jsonify(
+            {
+                "status": "error",
+                "error": protected_reason or f"Protected origin '{protected_host}' cannot be blocked.",
+                "domain": protected_host,
+                "protected_origin": True,
+            }
+        ), 400
+
     notes = str(data.get("notes", ""))[:500]
     incident_id = str(data.get("incident_id") or "EXTENSION-NOT-LEGIT")
-    parsed = urlparse(dest_url)
     domain = (parsed.hostname or "").lower().rstrip(".")
     norm_url = dest_url.split("#")[0]
     now_iso = datetime.now(timezone.utc).isoformat()

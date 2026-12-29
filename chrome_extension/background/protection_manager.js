@@ -9,6 +9,7 @@ import {
   findMatchingBlockedDomain,
 } from '../services/domain_utils.js';
 import { analyzeEmailContent } from '../services/email_analyzer.js';
+import { isProtectedGoogleExactUrl } from '../services/origin_safeguards.js';
 import {
   appendBlockedEvent,
   appendEmailAlert,
@@ -80,8 +81,12 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
   }
 
   // Authoritative local Custom Blocklist check (independent of backend / ML availability)
+  const isProtectedOfficial = isProtectedGoogleExactUrl(rawUrl);
   const blocklist = await getCustomBlocklist();
-  const matchedDomain = findMatchingBlockedDomain(rawUrl, blocklist);
+  const matchedDomain = isProtectedOfficial ? null : findMatchingBlockedDomain(rawUrl, blocklist);
+  if (isProtectedOfficial && findMatchingBlockedDomain(rawUrl, blocklist)) {
+    console.warn(`[ThreatFusion] Ignored stale custom blocklist entry for protected official origin: ${rawUrl}`);
+  }
   if (matchedDomain) {
     const nowIso = new Date().toISOString();
     const record = {
@@ -161,7 +166,15 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
   try {
     const result = await analyzeUrlWithCache(rawUrl, { includeExplanation, forceRescan });
     const mlDecision = assessMlBlockingDecision(result.url, result, settings);
-    const isThreat = mlDecision.shouldBlock;
+    const isGsbHit =
+      result.block_source === 'GOOGLE_SAFE_BROWSING' ||
+      result.model_version === 'google_safe_browsing_v5' ||
+      result.threat_intelligence?.source === 'google_safe_browsing_v5';
+    const bypassMlBlockForProtected =
+      isProtectedGoogleExactUrl(result.url) &&
+      !isGsbHit &&
+      !result.government_restricted;
+    const isThreat = bypassMlBlockForProtected ? false : mlDecision.shouldBlock;
     const nowIso = new Date().toISOString();
     const numericRisk =
       typeof result.risk_score === 'number' && Number.isFinite(result.risk_score)
@@ -169,15 +182,17 @@ export async function evaluateUrlForTab(rawUrl, tabId = null, { includeExplanati
         : null;
     const record = {
       ...result,
-      source: result.user_blocked ? 'custom_blocklist' : 'ml_classifier',
-      classification: mlDecision.classification || result.classification || 'UNVERIFIED',
+      source: result.user_blocked && !bypassMlBlockForProtected ? 'custom_blocklist' : 'ml_classifier',
+      classification: bypassMlBlockForProtected
+        ? (mlDecision.classification === 'TRUSTED' ? 'TRUSTED' : 'SAFE')
+        : (mlDecision.classification || result.classification || 'UNVERIFIED'),
       prediction: result.prediction || 'UNKNOWN',
       risk_score: numericRisk,
-      block_source: result.block_source ?? mlDecision.blockSource ?? null,
+      block_source: bypassMlBlockForProtected ? null : (result.block_source ?? mlDecision.blockSource ?? null),
       should_block: Boolean(isThreat),
-      should_warn: Boolean(result.should_warn ?? mlDecision.shouldWarn),
+      should_warn: bypassMlBlockForProtected ? false : Boolean(result.should_warn ?? mlDecision.shouldWarn),
       threat_intelligence: result.threat_intelligence || { available: false, matched: false, status: 'UNKNOWN' },
-      shouldWarn: Boolean(result.should_warn ?? mlDecision.shouldWarn),
+      shouldWarn: bypassMlBlockForProtected ? false : Boolean(result.should_warn ?? mlDecision.shouldWarn),
       mlFlagged: mlDecision.mlFlagged,
       timestamp: nowIso,
     };

@@ -15,6 +15,12 @@ import {
   ML_THREAT_RULE_ID_MIN,
 } from '../services/domain_utils.js';
 import {
+  isLoopbackHost,
+  isProtectedCustomBlockEntry,
+  isProtectedGoogleExactUrl,
+  isStaleProtectedMlRule,
+} from '../services/origin_safeguards.js';
+import {
   getCustomBlocklist,
   getSettings,
   setDnrSyncStatus,
@@ -79,6 +85,8 @@ export function syncDnrRules({ reason = 'manual' } = {}) {
 
     const errors = [];
     const failedDomains = [];
+    const prunedProtectedOrigins = [];
+    const prunedRuleIds = [];
     let desiredDomains = [];
     let desiredCustomRules = [];
     let domainRuleMap = {};
@@ -93,7 +101,17 @@ export function syncDnrRules({ reason = 'manual' } = {}) {
         }
       }
     } else {
-      const built = buildCustomBlockDnrRules(blocklist, {
+      const safeBlocklist = [];
+      for (const entry of blocklist) {
+        if (isProtectedCustomBlockEntry(entry)) {
+          prunedProtectedOrigins.push(String(entry));
+          console.warn(`[ThreatFusion DNR] Skipping protected origin from custom blocklist: ${entry}`);
+          continue;
+        }
+        safeBlocklist.push(entry);
+      }
+
+      const built = buildCustomBlockDnrRules(safeBlocklist, {
         getUrlFn: (relPath) => chrome.runtime.getURL(relPath),
         strictMode: Boolean(settings.strictMode),
       });
@@ -112,11 +130,27 @@ export function syncDnrRules({ reason = 'manual' } = {}) {
         for (const ml of existingMlRules) {
           removeRuleIds.push(ml.id);
         }
+      } else {
+        for (const ml of existingMlRules) {
+          if (isStaleProtectedMlRule(ml)) {
+            removeRuleIds.push(ml.id);
+            prunedRuleIds.push(ml.id);
+            console.warn(
+              `[ThreatFusion DNR] Pruning stale ML rule ${ml.id} for protected origin: ${ml?.condition?.urlFilter}`
+            );
+          }
+        }
       }
       for (const cur of existingCustomRules) {
         const want = desiredById.get(cur.id);
         if (!want || !rulesEquivalent(cur, want)) {
           removeRuleIds.push(cur.id);
+          if (!want && (cur?.condition?.requestDomains || []).some((d) => isProtectedCustomBlockEntry(d))) {
+            prunedRuleIds.push(cur.id);
+            console.warn(
+              `[ThreatFusion DNR] Pruning stale custom rule ${cur.id} for protected origin: ${(cur?.condition?.requestDomains || []).join(', ')}`
+            );
+          }
         }
       }
       for (const want of desiredCustomRules) {
@@ -193,6 +227,8 @@ export function syncDnrRules({ reason = 'manual' } = {}) {
       mlRuleCount: mlVerifiedCount,
       totalRuleCount: verifiedRules.length,
       verifiedRuleIds: verifiedRules.map((r) => r.id),
+      prunedProtectedOrigins,
+      prunedRuleIds,
       failedDomains,
       errors,
     };
@@ -211,6 +247,29 @@ export function installDynamicBlockRule(targetUrl, metadata = {}) {
     const settings = await getSettings();
     if (!settings.protectionEnabled || !settings.blockMaliciousLinks) {
       return null;
+    }
+
+    // Never install ML main_frame redirect rules for exact protected official HTTPS
+    // Google/Gmail hosts or loopback hosts (unless confirmed by Safe Browsing or gov order).
+    const isAuthoritativeOverride =
+      metadata.block_source === 'GOOGLE_SAFE_BROWSING' ||
+      metadata.model_version === 'google_safe_browsing_v5' ||
+      metadata.threat_intelligence?.source === 'google_safe_browsing_v5' ||
+      Boolean(metadata.government_restricted);
+    if (!isAuthoritativeOverride) {
+      let parsedTarget = null;
+      try {
+        parsedTarget = new URL(targetUrl);
+      } catch {
+        parsedTarget = null;
+      }
+      if (
+        isProtectedGoogleExactUrl(targetUrl) ||
+        (parsedTarget && isLoopbackHost(parsedTarget.hostname))
+      ) {
+        console.warn(`[ThreatFusion DNR] Refused ML redirect rule for protected origin: ${targetUrl}`);
+        return null;
+      }
     }
 
     const existing = await chrome.declarativeNetRequest.getDynamicRules();

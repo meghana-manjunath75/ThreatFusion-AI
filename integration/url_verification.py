@@ -48,6 +48,53 @@ _SENSITIVE_BRANDS = (
 )
 _IPV4_RE = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
 
+# Exact HTTPS hostnames for official Google/Gmail core & auth services.
+# Intentionally excludes broad google.com / *.google.com matching so user-hosted
+# content (e.g. sites.google.com, docs.google.com, storage.googleapis.com) and
+# impersonation domains remain subject to full phishing detection.
+PROTECTED_GOOGLE_EXACT_HOSTS = frozenset(
+    {
+        "mail.google.com",
+        "accounts.google.com",
+        "gmail.com",
+        "www.gmail.com",
+        "www.google.com",
+        "ssl.gstatic.com",
+        "www.gstatic.com",
+        "apis.google.com",
+        "oauth2.googleapis.com",
+        "workspace.google.com",
+    }
+)
+LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
+
+
+def is_protected_google_exact_url(normalized_url: str, hostname: str) -> bool:
+    """Return True only for exact HTTPS matches on official Google/Gmail hosts."""
+    host = (hostname or "").strip().lower().rstrip(".")
+    return str(normalized_url or "").lower().startswith("https://") and host in PROTECTED_GOOGLE_EXACT_HOSTS
+
+
+def is_protected_block_target(raw_url: str) -> Tuple[bool, Optional[str], Optional[str]]:
+    """Check whether a URL/host must be rejected from manual 'Mark as Not Legitimate' blocking."""
+    candidate = str(raw_url or "").strip()
+    if not candidate:
+        return False, None, None
+    if "://" not in candidate:
+        candidate = f"https://{candidate}"
+    try:
+        parsed = urlsplit(candidate)
+    except ValueError:
+        return False, None, None
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        return False, None, None
+    if host in LOOPBACK_HOSTS:
+        return True, host, f"Protected loopback host '{host}' cannot be blocked."
+    if host in PROTECTED_GOOGLE_EXACT_HOSTS:
+        return True, host, f"Protected official Google/Gmail host '{host}' cannot be blocked."
+    return False, host, None
+
 CLASSIFICATION_STATES = (
     "TRUSTED",
     "SAFE",
@@ -248,7 +295,12 @@ def _indicator_matches_target(ind: Dict[str, Any], normalized_url: str, hostname
     if itype == "domain":
         if any(ch in val for ch in ("/", "?", "#", " ")) or "." not in val:
             return False
-        return val == hostname or hostname.endswith(f".{val}")
+        # Prevent apex google.com indicators (e.g., from long search queries) from
+        # poisoning distinct protected official service subdomains (mail/accounts/workspace).
+        host_lower = (hostname or "").strip().lower().rstrip(".")
+        if val == "google.com" and host_lower in PROTECTED_GOOGLE_EXACT_HOSTS and host_lower != "www.google.com":
+            return False
+        return val == host_lower or host_lower.endswith(f".{val}")
     if itype == "ip":
         return val == hostname
     return val == norm_lower or val == hostname
@@ -358,6 +410,7 @@ def classify_six_state(
     gov_restricted_domain: Optional[str] = None,
     strict_mode: bool = False,
     lexical_signals: Optional[Dict[str, Any]] = None,
+    protected_google_origin: bool = False,
 ) -> Dict[str, Any]:
     """Compute the authoritative six-state verification result."""
     if user_blocked_domain:
@@ -387,12 +440,28 @@ def classify_six_state(
     pred_upper = str(prediction or "").upper()
     is_ml_threat = pred_upper in {"PHISHING", "MALICIOUS", "ATTACK"}
     ti_matched = bool(threat_intel.get("matched"))
+    ti_source = str(threat_intel.get("source") or "").lower()
     is_https = normalized_url.lower().startswith("https://")
     score_val = float(risk_score) if isinstance(risk_score, (int, float)) else 0.0
     conf_val = float(confidence) if isinstance(confidence, (int, float)) else 0.0
     signals = lexical_signals or {"indicator_count": 0, "strong_indicator": False}
     ind_count = int(signals.get("indicator_count", 0))
     strong_ind = bool(signals.get("strong_indicator", False))
+
+    # Exact-origin safeguard for official HTTPS Google/Gmail services:
+    # prevent ML-only lexical false positives (and legacy poisoned incidents) from blocking
+    # Gmail/Google Auth, while still honoring confirmed Google Safe Browsing hits.
+    if protected_google_origin and ti_source != "google_safe_browsing_v5":
+        return {
+            "classification": "TRUSTED" if (is_https and score_val <= 20.0 and conf_val >= 0.8 and not is_ml_threat) else "SAFE",
+            "state": "TRUSTED" if (is_https and score_val <= 20.0 and conf_val >= 0.8 and not is_ml_threat) else "SAFE",
+            "user_blocked": False,
+            "government_restricted": False,
+            "block_source": None,
+            "matched_domain": None,
+            "should_block": False,
+            "should_warn": False,
+        }
 
     # Confirmed malicious: strong/multi lexical threat or confirmed TI hit with elevated score
     confirmed_threshold = 50.0 if strict_mode else 65.0
@@ -616,7 +685,18 @@ def verify_url_endpoint():
             gov_restricted_domain=gov_matched,
             strict_mode=strict_mode,
             lexical_signals=lexical_signals,
+            protected_google_origin=is_protected_google_exact_url(normalized_url, hostname),
         )
+        if (
+            is_protected_google_exact_url(normalized_url, hostname)
+            and not user_matched
+            and not gov_matched
+            and not gsb_hit
+            and str(prediction or "").upper() in {"PHISHING", "MALICIOUS", "ATTACK"}
+        ):
+            reasons.append(
+                "Protected official Google/Gmail HTTPS origin; ML-only lexical score did not trigger blocking."
+            )
 
     if adapted is not None:
         # Only escalate confirmed threats (MALICIOUS / GOVERNMENT_RESTRICTED) as Threat Intelligence incidents.

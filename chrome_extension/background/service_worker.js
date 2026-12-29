@@ -12,6 +12,7 @@ import {
   sendEmailTelemetry,
 } from '../services/api_client.js';
 import { authorizeAndValidateMessage } from '../services/message_security.js';
+import { isProtectedFromManualBlock } from '../services/origin_safeguards.js';
 import {
   addCustomBlockedDomain,
   getCustomBlocklist,
@@ -183,6 +184,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           break;
         }
         case 'TF_ADD_BLOCKED_DOMAIN': {
+          const guard = isProtectedFromManualBlock(sanitized.domain);
+          if (guard.protected) {
+            sendResponse({ ok: false, error: guard.reason, protectedOrigin: true });
+            break;
+          }
           const added = await addCustomBlockedDomain(sanitized.domain);
           if (!added.ok) {
             sendResponse({ ok: false, error: added.error });
@@ -250,6 +256,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           break;
         }
         case 'TF_MARK_NOT_LEGITIMATE': {
+          const guard = isProtectedFromManualBlock(sanitized.url);
+          if (guard.protected) {
+            sendResponse({
+              ok: false,
+              protectedOrigin: true,
+              data: { domain: guard.hostname },
+              error: guard.reason,
+            });
+            break;
+          }
           const added = await addCustomBlockedDomain(sanitized.url);
           let syncStatus = null;
           if (added.ok) {
