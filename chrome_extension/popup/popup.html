@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10,14 +10,14 @@
   <div class="popup-shell">
     <header class="popup-header">
       <div class="brand">
-        <img src="../assets/icon48.png" alt="ThreatFusion AI" class="brand-logo" />
-        <div>
-          <div class="brand-name">ThreatFusion AI</div>
+        <img src="../assets/icon48.png" alt="ThreatFusion AI" class="brand-logo" width="38" height="38" />
+        <div class="brand-copy">
+          <div class="brand-name">ThreatFusion <span>AI</span></div>
           <div class="brand-sub">Browser Protection</div>
         </div>
       </div>
       <div class="header-actions">
-        <button id="themeToggle" class="icon-btn" title="Toggle Light/Dark theme">Theme</button>
+        <button id="themeToggle" class="icon-btn" title="Toggle Light/Dark theme">Light</button>
         <label class="switch" title="Enable/Disable Protection">
           <input type="checkbox" id="protectionToggle" />
           <span class="slider"></span>
@@ -53,7 +53,7 @@
 
       <div id="reasonsBox" class="reasons-box"></div>
 
-      <label class="status-row" style="margin-bottom: 10px; cursor: pointer;">
+      <label class="status-row strict-row">
         <span class="label">Strict Mode</span>
         <input type="checkbox" id="strictModeToggle" />
       </label>
