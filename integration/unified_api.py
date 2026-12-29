@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import logging
 import sys
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,6 +32,7 @@ from integration.url_verification import register_url_verifier_predictor, verify
 from integration.verification.registry_api import registry_bp
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+_LOGGER = logging.getLogger("threatfusion.unified_api")
 _MODULE_ARTIFACTS: Dict[str, Dict[str, Any]] = {}
 _MODULE_PREDICTORS: Dict[str, Any] = {}
 
@@ -219,7 +222,8 @@ def create_unified_app() -> Flask:
                             or req_json.get("email")
                             or f"{req_json.get('subject', '')} {req_json.get('body', '')}".strip()
                         )
-                        if arts and isinstance(raw_input, str) and raw_input.strip():
+                        is_preview = str(req_json.get("scan_scope") or "").strip().lower() == "inbox_preview"
+                        if arts and not is_preview and isinstance(raw_input, str) and raw_input.strip():
                             explainability = explain_email_prediction(raw_input, arts)
                     elif mod_name == "network" and request.is_json:
                         req_json = request.get_json(silent=True)
@@ -265,8 +269,8 @@ def create_unified_app() -> Flask:
                                 "created_at": datetime.now(timezone.utc).isoformat(),
                             }
                         )
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _LOGGER.warning("Post-scan processing failed for %s: %s", path, exc.__class__.__name__)
         return response
 
     @app.errorhandler(413)

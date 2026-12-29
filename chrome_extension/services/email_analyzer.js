@@ -171,13 +171,19 @@ export async function analyzeEmailContent({
   let emailExplanation = null;
   let backendFailed = false;
   let backendError = null;
+  let backendErrorCode = null;
+  let scanDurationMs = null;
 
   if (settings.emailScanningConsent && (subject.trim() || textToAnalyze)) {
+    const scanStartedAt = Date.now();
     try {
       emailResult = await scanEmailBackend({
         subject: subject.trim().slice(0, 300),
         body: textToAnalyze.slice(0, 8000),
+        scanScope,
+        timeoutMs: 18000,
       });
+      scanDurationMs = Date.now() - scanStartedAt;
       if (includeExplanation) {
         try {
           emailExplanation = await explainEmailBackend({
@@ -189,8 +195,16 @@ export async function analyzeEmailContent({
         }
       }
     } catch (err) {
+      scanDurationMs = Date.now() - scanStartedAt;
       backendFailed = true;
       backendError = err?.message || 'Backend unavailable';
+      backendErrorCode = err?.code || null;
+      console.warn('[ThreatFusion EmailAnalyzer] Email scan unavailable', {
+        scanScope,
+        code: backendErrorCode,
+        elapsedMs: scanDurationMs,
+        error: backendError,
+      });
     }
   }
 
@@ -244,7 +258,13 @@ export async function analyzeEmailContent({
   }
 
   if (classification === 'SCAN_UNAVAILABLE') {
-    reasons.push(`Email scanning unavailable: ${backendError || 'Backend unreachable or timed out.'}`);
+    const label =
+      backendErrorCode === 'TIMEOUT'
+        ? 'Email scan timed out before verification completed'
+        : backendErrorCode === 'OFFLINE'
+        ? 'ThreatFusion backend is offline or unreachable'
+        : 'Email scanning unavailable';
+    reasons.push(`${label}: ${backendError || 'Backend unreachable or timed out.'}`);
   } else if (!settings.emailScanningConsent && classification !== 'MALICIOUS') {
     reasons.push('Email content scanning consent is disabled; only metadata/links were inspected.');
   } else if (classification === 'UNVERIFIED' && unverifiedLinks.length > 0) {
@@ -333,6 +353,8 @@ export async function analyzeEmailContent({
     reasons: [...new Set(reasons)].slice(0, 6),
     emailResult,
     emailExplanation,
+    scanErrorCode: backendErrorCode,
+    scanDurationMs,
     linkResults,
     suspiciousLinks,
     timestamp: new Date().toISOString(),

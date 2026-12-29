@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "threatfusion.db"
+_INITIALIZED_DB_PATHS: set[str] = set()
 
 
 def get_db_path() -> Path:
@@ -21,13 +22,26 @@ def get_db_path() -> Path:
 def get_connection() -> sqlite3.Connection:
     conn = sqlite3.connect(str(get_db_path()), timeout=15.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 15000")
     return conn
 
 
-def init_db() -> None:
-    """Create tables if they do not exist."""
-    with get_connection() as conn:
-        conn.executescript(
+def init_db(force: bool = False) -> None:
+    """Create tables if they do not exist (cached per DB file path to avoid per-request lock overhead)."""
+    db_path = get_db_path().resolve()
+    cache_key = str(db_path)
+    if not force and cache_key in _INITIALIZED_DB_PATHS and db_path.exists():
+        return
+    conn = get_connection()
+    try:
+        with conn:
+            # Optional WAL opt-in only when explicitly enabled (does not mutate live DB journal mode by default).
+            if os.environ.get("THREATFUSION_SQLITE_WAL", "").strip().lower() in {"1", "true", "yes", "on"}:
+                try:
+                    conn.execute("PRAGMA journal_mode = WAL")
+                except sqlite3.Error:
+                    pass
+            conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS scan_events (
                 event_id TEXT PRIMARY KEY,
@@ -153,7 +167,10 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_fp_urls_domain ON false_positive_urls(domain);
             CREATE INDEX IF NOT EXISTS idx_user_blocked_domain ON user_blocked_urls(domain);
             """
-        )
+            )
+    finally:
+        conn.close()
+    _INITIALIZED_DB_PATHS.add(cache_key)
 
 
 def save_scan_event(event: Dict[str, Any]) -> None:

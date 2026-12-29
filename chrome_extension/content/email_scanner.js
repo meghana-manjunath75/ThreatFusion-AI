@@ -42,11 +42,20 @@
   let stage2ArmedKey = null;
   const rowResultsByKey = new Map();
   const rowSigByKey = new Map();
+  const rowFailureCooldownUntil = new Map();
+  const stage2FailureCooldownUntil = new Map();
   const inFlightRowPromises = new Map();
   const previewApprovedKeys = new Set();
+  const FAILURE_COOLDOWN_MS = 30000;
   let debounceTimer = null;
   let inFlightScanKey = null;
   let stageTimer = null;
+  let stage2SafetyTimer = null;
+
+  function isSpamFolderView() {
+    const hash = String(window.location?.hash || '').toLowerCase();
+    return hash === '#spam' || hash.startsWith('#spam/');
+  }
 
   function ensureStyles() {
     if (document.getElementById('tf-preopen-styles')) return;
@@ -103,6 +112,21 @@
       }
       .tf-stage2-card .tf-btn-ghost {
         background: #f8fafc; border: 1px solid rgba(220, 38, 38, 0.25); color: #0f172a;
+      }
+      .tf-overlay-warn {
+        background: rgba(255, 251, 235, 0.96) !important;
+      }
+      .tf-card-warn {
+        border-color: rgba(217, 119, 6, 0.45) !important;
+      }
+      .tf-card-warn .tf-brand {
+        color: #b45309 !important;
+      }
+      .tf-card-warn .tf-meta-box {
+        border-color: rgba(217, 119, 6, 0.35) !important;
+      }
+      .tf-card-warn .tf-btn-ghost {
+        border-color: rgba(217, 119, 6, 0.35) !important;
       }
       .tf-stage2-scanwrap {
         position: relative; height: 56px; margin: 14px 0; border-radius: 10px;
@@ -363,9 +387,12 @@
     overlay.setAttribute('id', 'tf-preopen-warning-modal');
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
+    if (!isPhishing) {
+      overlay.className = 'tf-overlay-warn';
+    }
 
     const modal = document.createElement('div');
-    modal.className = 'tf-modal';
+    modal.className = isPhishing ? 'tf-modal' : 'tf-modal tf-card-warn';
 
     const head = document.createElement('div');
     head.className = 'tf-modal-head';
@@ -408,8 +435,12 @@
 
     const scopeNote = document.createElement('div');
     scopeNote.style.cssText = 'font-size:12px;opacity:0.85;margin-bottom:8px;';
-    scopeNote.textContent =
-      'Pre-open Stage A check only: full email body has not been loaded yet.';
+    const baseScopeText = isUnavailable
+      ? 'Verification could not complete because the ThreatFusion backend was unreachable or timed out. This email has NOT been classified as malicious or safe.'
+      : 'Pre-open Stage A check only: full email body has not been loaded yet.';
+    scopeNote.textContent = isSpamFolderView()
+      ? `${baseScopeText} Note: Inside Gmail Spam, Gmail itself also disables external images and links for your safety.`
+      : baseScopeText;
 
     const meta = document.createElement('div');
     meta.className = 'tf-meta-box';
@@ -468,7 +499,11 @@
     openBtn.setAttribute('id', 'tf-btn-view-spam');
     openBtn.className = isPhishing ? 'tf-btn tf-btn-danger' : 'tf-btn tf-btn-warn';
     openBtn.setAttribute('data-tf-btn', 'open-anyway');
-    openBtn.textContent = isPhishing ? 'OPEN ANYWAY' : 'Open Anyway';
+    openBtn.textContent = isPhishing
+      ? 'OPEN ANYWAY'
+      : isUnavailable || cls === 'UNVERIFIED'
+      ? 'Continue Viewing (Unverified)'
+      : 'Open Anyway';
     openBtn.addEventListener('click', () => {
       previewApprovedKeys.add(extracted.messageKey);
       removeOverlay();
@@ -628,8 +663,17 @@
     ) {
       return cachedRow;
     }
+    const cooldownUntil = rowFailureCooldownUntil.get(extracted.messageKey) || 0;
+    if (!forceRescan && cachedRow?.classification === 'SCAN_UNAVAILABLE' && Date.now() < cooldownUntil) {
+      setRowBadge(row, 'SCAN_UNAVAILABLE');
+      return cachedRow;
+    }
     if (!forceRescan && inFlightRowPromises.has(extracted.messageKey)) {
       return inFlightRowPromises.get(extracted.messageKey);
+    }
+
+    if (forceRescan) {
+      rowFailureCooldownUntil.delete(extracted.messageKey);
     }
 
     const scanPromise = (async () => {
@@ -666,8 +710,10 @@
 
       if (result.classification !== 'SCAN_UNAVAILABLE') {
         rowSigByKey.set(extracted.messageKey, sig);
+        rowFailureCooldownUntil.delete(extracted.messageKey);
       } else {
         rowSigByKey.delete(extracted.messageKey);
+        rowFailureCooldownUntil.set(extracted.messageKey, Date.now() + FAILURE_COOLDOWN_MS);
       }
       rowResultsByKey.set(extracted.messageKey, result);
       return result;
@@ -781,6 +827,7 @@
     if (forceRescan) {
       rowResultsByKey.delete(extracted.messageKey);
       rowSigByKey.delete(extracted.messageKey);
+      rowFailureCooldownUntil.delete(extracted.messageKey);
     }
 
     // If already scanned and decision is ready, act immediately without duplicate backend call
@@ -839,7 +886,9 @@
       'margin:10px 0;padding:12px 16px;border-radius:10px;font-family:Inter,system-ui,sans-serif;font-size:13px;line-height:1.45;border:1px solid;display:flex;flex-direction:column;gap:6px;';
 
     const cls = String(data?.classification || 'UNVERIFIED').toUpperCase();
-    const isPhishing = cls === 'MALICIOUS' || String(data?.emailClassification || '').toUpperCase() === 'PHISHING';
+    // Only confirmed MALICIOUS (e.g., verified malicious/restricted URL) displays as confirmed phishing.
+    const isPhishing = cls === 'MALICIOUS';
+    const isUnavailable = cls === 'SCAN_UNAVAILABLE';
     const isAdvertisement = Boolean(
       data?.isAdvertisement || String(data?.emailCategory || '').toUpperCase() === 'ADVERTISEMENT'
     );
@@ -882,12 +931,20 @@
     const riskTxt = data?.risk_score != null ? ` (Risk ${Number(data.risk_score).toFixed(1)}/100)` : '';
     header.textContent = isPhishing
       ? `[WARNING VIEW] ${escalatedFromPreOpen ? 'Stage B Deep Scan Alert: ' : ''}ThreatFusion AI Warning: Potential Phishing Detected${riskTxt}`
+      : isUnavailable
+      ? 'ThreatFusion AI: Email Scan Unavailable (Unverified)'
       : isAdvertisement
       ? `ThreatFusion AI: Advertisement / Promotional Email${riskTxt}`
       : isSafe
       ? `ThreatFusion AI: Email Appears Legitimate${riskTxt}`
       : `ThreatFusion AI: Could Not Fully Verify Email${riskTxt}`;
     banner.appendChild(header);
+
+    if (isSpamFolderView()) {
+      const spamNote = document.createElement('div');
+      spamNote.textContent = 'Gmail Spam folder: Gmail itself disables external images and links in Spam messages for your safety.';
+      banner.appendChild(spamNote);
+    }
 
     if (Array.isArray(data?.reasons) && data.reasons.length > 0) {
       const detail = document.createElement('div');
@@ -905,7 +962,11 @@
     bannerRescanBtn.textContent = 'Rescan Email';
     bannerRescanBtn.addEventListener('click', () => {
       lastOpenSignature = '';
-      scanVisibleEmail();
+      const openData = window.ThreatFusionEmailAdapter?.extractOpenEmail?.();
+      if (openData?.messageKey) {
+        stage2FailureCooldownUntil.delete(openData.messageKey);
+      }
+      scanVisibleEmail({ explicit: true, forceRescan: true });
     });
     bannerActions.appendChild(bannerRescanBtn);
     banner.appendChild(bannerActions);
@@ -968,6 +1029,10 @@
   }
 
   function removeStage2Overlay() {
+    if (stage2SafetyTimer) {
+      clearTimeout(stage2SafetyTimer);
+      stage2SafetyTimer = null;
+    }
     removeModalById('tf-stage2-overlay');
   }
 
@@ -978,9 +1043,10 @@
     const overlay = document.createElement('div');
     overlay.id = 'tf-stage2-overlay';
     overlay.setAttribute('id', 'tf-stage2-overlay');
+    overlay.className = 'tf-overlay-warn';
 
     const card = document.createElement('div');
-    card.className = 'tf-stage2-card';
+    card.className = 'tf-stage2-card tf-card-warn';
 
     const head = document.createElement('div');
     head.className = 'tf-modal-head';
@@ -998,7 +1064,7 @@
     const scanLine = document.createElement('div');
     scanLine.className = 'tf-stage2-scanline';
     const scanLabel = document.createElement('span');
-    scanLabel.style.cssText = 'font-size:12px;font-weight:700;color:#dc2626;letter-spacing:0.04em;z-index:1;';
+    scanLabel.style.cssText = 'font-size:12px;font-weight:700;color:#047857;letter-spacing:0.04em;z-index:1;';
     scanLabel.textContent = 'ANALYSING FULL EMAIL BODY & LINKS';
     scanWrap.appendChild(scanLine);
     scanWrap.appendChild(scanLabel);
@@ -1014,14 +1080,42 @@
 
     const note = document.createElement('div');
     note.style.cssText = 'font-size:12px;color:#475569;text-align:center;';
-    note.textContent = 'Email content is hidden until Stage-2 deep verification completes.';
+    note.textContent = 'Email content is temporarily hidden while Stage-2 deep verification runs.';
+
+    const safetyRow = document.createElement('div');
+    safetyRow.className = 'tf-btn-row';
+    safetyRow.style.justifyContent = 'center';
+    const skipBtn = document.createElement('button');
+    skipBtn.id = 'tf-stage2-skip-wait';
+    skipBtn.className = 'tf-btn tf-btn-ghost';
+    skipBtn.textContent = 'Continue Viewing (Unverified)';
+    skipBtn.style.display = 'none';
+    skipBtn.addEventListener('click', () => {
+      previewApprovedKeys.add(extracted.messageKey);
+      removeStage2Overlay();
+      renderBanner(extracted.mountTarget, {
+        classification: 'SCAN_UNAVAILABLE',
+        emailCategory: 'SCAN_UNAVAILABLE',
+        emailScanningConsent: cachedSettings.emailScanningConsent,
+        reasons: ['User chose to continue viewing while verification was still running.'],
+      });
+    });
+    safetyRow.appendChild(skipBtn);
 
     card.appendChild(head);
     card.appendChild(scanWrap);
     card.appendChild(metaBox);
     card.appendChild(note);
+    card.appendChild(safetyRow);
     overlay.appendChild(card);
     document.body.appendChild(overlay);
+
+    stage2SafetyTimer = setTimeout(() => {
+      if (document.getElementById('tf-stage2-overlay')) {
+        skipBtn.style.display = 'inline-block';
+        note.textContent = 'Verification is taking longer than expected. You can wait or continue viewing unverified.';
+      }
+    }, 2500);
   }
 
   function showStage2DecisionModal(extracted, data, escalated = false) {
@@ -1038,9 +1132,12 @@
     const overlay = document.createElement('div');
     overlay.id = 'tf-stage2-overlay';
     overlay.setAttribute('id', 'tf-stage2-overlay');
+    if (!isPhishing) {
+      overlay.className = 'tf-overlay-warn';
+    }
 
     const card = document.createElement('div');
-    card.className = 'tf-stage2-card';
+    card.className = isPhishing ? 'tf-stage2-card' : 'tf-stage2-card tf-card-warn';
 
     const head = document.createElement('div');
     head.className = 'tf-modal-head';
@@ -1069,18 +1166,25 @@
       : isAdvertisement
       ? 'ADVERTISEMENT / PROMOTIONAL EMAIL DETECTED'
       : isUnavailable
-      ? 'STAGE 2 SCAN UNAVAILABLE — COULD NOT VERIFY'
+      ? 'STAGE 2 SCAN UNAVAILABLE — COULD NOT VERIFY (UNVERIFIED)'
       : 'COULD NOT FULLY VERIFY EMAIL';
 
     const metaBox = document.createElement('div');
     metaBox.className = 'tf-meta-box';
     const riskTxt = data?.risk_score != null ? `${Number(data.risk_score).toFixed(1)}/100` : 'N/A';
-    for (const lineText of [
+    const infoLines = [
       `Sender: ${extracted.sender?.email || extracted.sender?.name || 'Unknown'}`,
       `Subject: ${extracted.subject || '(No Subject)'}`,
       `Risk Score: ${riskTxt} | Category: ${data?.emailCategory || cls}`,
       `Reasons: ${(data?.reasons || ['No details']).slice(0, 3).join(' | ')}`,
-    ]) {
+    ];
+    if (isUnavailable) {
+      infoLines.push('Status: Backend verification could not complete; this email has NOT been labeled malicious or safe.');
+    }
+    if (isSpamFolderView()) {
+      infoLines.push('Gmail Spam folder: Gmail itself also disables external images and links for your safety.');
+    }
+    for (const lineText of infoLines) {
       const div = document.createElement('div');
       div.textContent = lineText;
       metaBox.appendChild(div);
@@ -1133,7 +1237,9 @@
     const previewBtn = document.createElement('button');
     previewBtn.id = 'tf-stage2-preview-anyway';
     previewBtn.className = isPhishing ? 'tf-btn tf-btn-warn' : 'tf-btn tf-btn-primary';
-    previewBtn.textContent = 'Preview Anyway';
+    previewBtn.textContent = isUnavailable || cls === 'UNVERIFIED'
+      ? 'Continue Viewing (Unverified)'
+      : 'Preview Anyway';
     previewBtn.addEventListener('click', () => {
       previewApprovedKeys.add(extracted.messageKey);
       removeStage2Overlay();
@@ -1148,7 +1254,8 @@
     rescanBtn.textContent = 'Rescan Email';
     rescanBtn.addEventListener('click', () => {
       lastOpenSignature = '';
-      scanVisibleEmail();
+      stage2FailureCooldownUntil.delete(extracted.messageKey);
+      scanVisibleEmail({ explicit: true, forceRescan: true });
     });
     btnRow.appendChild(rescanBtn);
 
@@ -1173,7 +1280,7 @@
   }
 
   let stage2InFlight = false;
-  async function scanVisibleEmail({ explicit = false } = {}) {
+  async function scanVisibleEmail({ explicit = false, forceRescan = false } = {}) {
     const adapter = window.ThreatFusionEmailAdapter;
     if (!adapter || !adapter.isSupportedPage()) return;
     if (stage2InFlight) return;
@@ -1192,7 +1299,11 @@
     }
 
     const sig = `${extracted.messageKey}::${extracted.subject}::${extracted.body.slice(0, 200)}::${extracted.links.length}`;
-    if (sig === lastOpenSignature) return;
+    if (!forceRescan && sig === lastOpenSignature) return;
+    const s2Cooldown = stage2FailureCooldownUntil.get(extracted.messageKey) || 0;
+    if (!forceRescan && Date.now() < s2Cooldown) {
+      return;
+    }
     lastOpenSignature = sig;
 
     const alreadyApproved = previewApprovedKeys.has(extracted.messageKey);
@@ -1211,21 +1322,25 @@
         body: extracted.body,
         links: extracted.links,
         scanScope: 'deep_body',
-        forceRescan: true,
+        forceRescan,
       });
     } finally {
       stage2InFlight = false;
     }
 
     if (!resp?.ok) {
+      stage2FailureCooldownUntil.set(extracted.messageKey, Date.now() + FAILURE_COOLDOWN_MS);
+      const unavailData = {
+        classification: 'SCAN_UNAVAILABLE',
+        emailCategory: 'SCAN_UNAVAILABLE',
+        emailScanningConsent: cachedSettings.emailScanningConsent,
+        reasons: [resp?.error || 'Backend unreachable or timed out.'],
+      };
       if (!alreadyApproved) {
-        showStage2DecisionModal(extracted, {
-          classification: 'SCAN_UNAVAILABLE',
-          emailCategory: 'SCAN_UNAVAILABLE',
-          reasons: [resp?.error || 'Backend unreachable or timed out.'],
-        });
+        showStage2DecisionModal(extracted, unavailData);
       } else {
-        lastOpenSignature = '';
+        removeStage2Overlay();
+        renderBanner(extracted.mountTarget, unavailData);
       }
       return;
     }
@@ -1238,12 +1353,19 @@
       return;
     }
 
+    const cls = String(data?.classification || 'UNVERIFIED').toUpperCase();
+    if (cls === 'SCAN_UNAVAILABLE') {
+      stage2FailureCooldownUntil.set(extracted.messageKey, Date.now() + FAILURE_COOLDOWN_MS);
+    } else {
+      stage2FailureCooldownUntil.delete(extracted.messageKey);
+    }
+
     const prevCls = rowResultsByKey.get(extracted.messageKey)?.classification;
     const escalated = prevCls && prevCls !== 'MALICIOUS' && data.classification === 'MALICIOUS';
     rowResultsByKey.set(extracted.messageKey, data);
 
-    const cls = String(data?.classification || 'UNVERIFIED').toUpperCase();
-    const isPhishing = cls === 'MALICIOUS' || String(data?.emailClassification || '').toUpperCase() === 'PHISHING';
+    // Only confirmed MALICIOUS triggers confirmed phishing blocking/styling in Stage 2.
+    const isPhishing = cls === 'MALICIOUS';
     const isAdvertisement = Boolean(
       data?.isAdvertisement || String(data?.emailCategory || '').toUpperCase() === 'ADVERTISEMENT'
     );
@@ -1273,11 +1395,14 @@
 
     const extracted = adapter.extractInboxRowData(row);
     const existing = extracted ? rowResultsByKey.get(extracted.messageKey) : null;
-    if (existing?.classification === 'SAFE') {
+    if (
+      existing?.classification === 'SAFE' ||
+      (extracted && previewApprovedKeys.has(extracted.messageKey) && existing?.classification !== 'MALICIOUS')
+    ) {
       if (extracted?.messageKey) {
         stage2ArmedKey = extracted.messageKey;
       }
-      return; // Already verified SAFE in Stage 1: allow native Gmail click to open, then Stage-2 deep scan runs
+      return; // Already verified SAFE or user-approved to continue viewing unverified
     }
 
     event.preventDefault();
@@ -1324,7 +1449,10 @@
 
     const extracted = adapter.extractInboxRowData(row);
     const existing = extracted ? rowResultsByKey.get(extracted.messageKey) : null;
-    if (existing?.classification === 'SAFE') {
+    if (
+      existing?.classification === 'SAFE' ||
+      (extracted && previewApprovedKeys.has(extracted.messageKey) && existing?.classification !== 'MALICIOUS')
+    ) {
       if (extracted?.messageKey) {
         stage2ArmedKey = extracted.messageKey;
       }
@@ -1406,7 +1534,31 @@
   });
 
   if (typeof MutationObserver !== 'undefined' && document.body) {
-    const observer = new MutationObserver(() => {
+    const isOwnUiNode = (node) => {
+      if (!node || node.nodeType !== 1) return false;
+      const id = String(node.id || '');
+      if (
+        id === 'tf-stage1-overlay' ||
+        id === 'tf-stage2-overlay' ||
+        id === 'tf-preopen-overlay' ||
+        id === 'tf-preopen-warning-modal' ||
+        id === 'tf-link-warning-modal' ||
+        id === 'tf-email-protection-banner' ||
+        id === 'tf-preopen-styles'
+      ) {
+        return true;
+      }
+      return Boolean(node.classList?.contains?.('tf-inbox-badge'));
+    };
+
+    const observer = new MutationObserver((mutations) => {
+      if (Array.isArray(mutations) && mutations.length > 0) {
+        const onlyOwnUi = mutations.every((m) => {
+          const changed = [...(m.addedNodes || []), ...(m.removedNodes || [])];
+          return changed.length > 0 && changed.every(isOwnUiNode);
+        });
+        if (onlyOwnUi) return;
+      }
       clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
         scanVisibleInboxRows();
