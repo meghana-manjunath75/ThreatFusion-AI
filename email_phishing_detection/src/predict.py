@@ -49,9 +49,16 @@ def load_artifacts(models_dir: Optional[Union[Path, str]] = None, force_reload: 
     with open(m_dir / "model_config.json", "r", encoding="utf-8") as f:
         model_config = json.load(f)
 
+    model = joblib.load(m_dir / "best_email_model.pkl")
+    vectorizer = joblib.load(m_dir / "tfidf_vectorizer.pkl")
+    try:
+        feature_names = np.array(vectorizer.get_feature_names_out())
+    except Exception:
+        feature_names = None
     artifacts = {
-        "model": joblib.load(m_dir / "best_email_model.pkl"),
-        "vectorizer": joblib.load(m_dir / "tfidf_vectorizer.pkl"),
+        "model": model,
+        "vectorizer": vectorizer,
+        "feature_names": feature_names,
         "model_config": model_config,
     }
     _ARTIFACT_CACHE[cache_key] = artifacts
@@ -64,6 +71,7 @@ def _extract_reasons(
     vectorizer: Any,
     model: Any,
     X_vec: Any,
+    feature_names: Optional[np.ndarray] = None,
 ) -> List[str]:
     """Generate grounded reasons from lexical indicators and top contributing TF-IDF tokens."""
     reasons: List[str] = []
@@ -75,8 +83,9 @@ def _extract_reasons(
     if hits and prediction == "PHISHING":
         reasons.append(f"Contains phishing-associated terms: {', '.join(hits[:4])}")
 
-    # Top contributing TF-IDF tokens present in this email
-    feature_names = np.array(vectorizer.get_feature_names_out())
+    # Top contributing TF-IDF tokens present in this email (use cached vocabulary array when available)
+    if feature_names is None:
+        feature_names = np.array(vectorizer.get_feature_names_out())
     nonzero_idx = X_vec.nonzero()[1]
     if len(nonzero_idx) > 0:
         if hasattr(model, "coef_"):
@@ -135,7 +144,14 @@ def predict_email(
     prediction = "PHISHING" if p_phish >= threshold else "LEGITIMATE"
     risk_score = round(p_phish * 100.0, 2)
     confidence = round(float(max(p_phish, 1.0 - p_phish)), 4)
-    reasons = _extract_reasons(prediction, normalized, vectorizer, model, X_vec)
+    reasons = _extract_reasons(
+        prediction,
+        normalized,
+        vectorizer,
+        model,
+        X_vec,
+        feature_names=artifacts.get("feature_names"),
+    )
 
     return {
         "module": "email",

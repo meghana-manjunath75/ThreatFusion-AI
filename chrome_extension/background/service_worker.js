@@ -7,9 +7,12 @@ import {
   checkBackendHealth,
   fetchIncidentsBackend,
   fetchOverviewBackend,
+  markNotLegitimateBackend,
   reportFalsePositiveBackend,
+  sendEmailTelemetry,
 } from '../services/api_client.js';
 import { authorizeAndValidateMessage } from '../services/message_security.js';
+import { isProtectedFromManualBlock } from '../services/origin_safeguards.js';
 import {
   addCustomBlockedDomain,
   getCustomBlocklist,
@@ -18,9 +21,16 @@ import {
   getTabStatus,
   removeCustomBlockedDomain,
   saveCustomBlocklist,
+  saveSettings,
 } from '../services/storage_service.js';
 import { initNavigationMonitor } from './navigation_monitor.js';
-import { evaluateEmailPayload, evaluateUrlForTab } from './protection_manager.js';
+import {
+  buildWarningPageUrl,
+  evaluateEmailPayload,
+  evaluateUrlForTab,
+  recordEmailMovedToSpam,
+  recordEmailMovedToTrash,
+} from './protection_manager.js';
 import {
   clearMlDynamicRules,
   getDynamicBlockRules,
@@ -74,11 +84,64 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
         case 'TF_SCAN_EMAIL': {
           const res = await evaluateEmailPayload({
+            messageKey: sanitized.messageKey,
+            sender: sanitized.sender,
             subject: sanitized.subject,
+            snippet: sanitized.snippet,
             body: sanitized.body,
             links: sanitized.links,
+            scanScope: sanitized.scanScope,
+            includeExplanation: sanitized.includeExplanation,
           });
           sendResponse({ ok: true, data: res });
+          break;
+        }
+        case 'TF_GET_EMAIL_SETTINGS': {
+          const s = await getSettings();
+          // Never expose apiKey or backendUrl to content scripts
+          sendResponse({
+            ok: true,
+            data: {
+              protectionEnabled: Boolean(s.protectionEnabled),
+              emailScanningConsent: Boolean(s.emailScanningConsent),
+              autoInboxScanEnabled: Boolean(s.autoInboxScanEnabled),
+              preOpenProtectionEnabled: Boolean(s.preOpenProtectionEnabled),
+              suspiciousEmailWarningsEnabled: Boolean(s.suspiciousEmailWarningsEnabled),
+              theme: s.theme === 'light' ? 'light' : 'dark',
+            },
+          });
+          break;
+        }
+        case 'TF_ENABLE_EMAIL_CONSENT': {
+          const updated = await saveSettings({ emailScanningConsent: true });
+          sendResponse({
+            ok: true,
+            data: { emailScanningConsent: Boolean(updated.emailScanningConsent) },
+          });
+          break;
+        }
+        case 'TF_EMAIL_MOVED_TO_SPAM':
+        case 'TF_EMAIL_MOVED_TO_TRASH': {
+          const isTrash = message.type.trim() === 'TF_EMAIL_MOVED_TO_TRASH';
+          const action = isTrash ? 'moved_to_trash' : 'moved_to_spam';
+          if (isTrash) {
+            await recordEmailMovedToTrash();
+          } else {
+            await recordEmailMovedToSpam();
+          }
+          const s = await getSettings();
+          if (s.telemetryEnabled) {
+            sendEmailTelemetry({
+              message_key: sanitized.messageKey,
+              sender: sanitized.sender,
+              subject: sanitized.subject,
+              classification: sanitized.classification,
+              action,
+              action_status: sanitized.actionStatus,
+              risk_score: sanitized.risk_score,
+            }).catch(() => {});
+          }
+          sendResponse({ ok: true, data: { action, status: 'recorded' } });
           break;
         }
         case 'TF_GET_TAB_STATUS': {
@@ -121,6 +184,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           break;
         }
         case 'TF_ADD_BLOCKED_DOMAIN': {
+          const guard = isProtectedFromManualBlock(sanitized.domain);
+          if (guard.protected) {
+            sendResponse({ ok: false, error: guard.reason, protectedOrigin: true });
+            break;
+          }
           const added = await addCustomBlockedDomain(sanitized.domain);
           if (!added.ok) {
             sendResponse({ ok: false, error: added.error });
@@ -185,6 +253,49 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             notes: sanitized.notes,
           });
           sendResponse({ ok: true, data: res });
+          break;
+        }
+        case 'TF_MARK_NOT_LEGITIMATE': {
+          const guard = isProtectedFromManualBlock(sanitized.url);
+          if (guard.protected) {
+            sendResponse({
+              ok: false,
+              protectedOrigin: true,
+              data: { domain: guard.hostname },
+              error: guard.reason,
+            });
+            break;
+          }
+          const added = await addCustomBlockedDomain(sanitized.url);
+          let syncStatus = null;
+          if (added.ok) {
+            syncStatus = await syncDnrRules({ reason: 'mark_not_legitimate' });
+          }
+          let backendRes = null;
+          try {
+            backendRes = await markNotLegitimateBackend({
+              url: sanitized.url,
+              notes: sanitized.notes,
+            });
+          } catch {
+            backendRes = null;
+          }
+          const warningUrl = added.ok
+            ? buildWarningPageUrl(sanitized.url, {
+                source: 'custom_blocklist',
+                classification: 'MALICIOUS',
+                block_source: 'USER_CONFIGURED_BLOCKLIST',
+                prediction: 'BLOCKED',
+                risk_score: 100,
+                matchedDomain: added.domain,
+                reasons: ['Marked as Not Legitimate by user and added to Custom Blocklist.'],
+              })
+            : null;
+          sendResponse({
+            ok: Boolean(added.ok),
+            data: { domain: added.domain, syncStatus, backend: backendRes, warningUrl },
+            error: added.ok ? undefined : added.error,
+          });
           break;
         }
         case 'TF_GET_SOC_SUMMARY': {

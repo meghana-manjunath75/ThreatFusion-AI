@@ -15,12 +15,17 @@ export const PRIVILEGED_MESSAGE_TYPES = new Set([
   'TF_GET_TAB_STATUS',
   'TF_GET_HEALTH',
   'TF_REPORT_FP',
+  'TF_MARK_NOT_LEGITIMATE',
   'TF_GET_SOC_SUMMARY',
 ]);
 
 export const CONTENT_CALLABLE_MESSAGE_TYPES = new Set([
   'TF_SCAN_URL',
   'TF_SCAN_EMAIL',
+  'TF_GET_EMAIL_SETTINGS',
+  'TF_ENABLE_EMAIL_CONSENT',
+  'TF_EMAIL_MOVED_TO_SPAM',
+  'TF_EMAIL_MOVED_TO_TRASH',
 ]);
 
 const ALLOWED_ACTION_TYPES = new Set([
@@ -119,7 +124,8 @@ function validatePrivilegedPayload(msgType, message, isTrustedExtensionPage) {
       }
       return { ok: true, isTrustedExtensionPage, sanitized: { tabId: message.tabId } };
     }
-    case 'TF_REPORT_FP': {
+    case 'TF_REPORT_FP':
+    case 'TF_MARK_NOT_LEGITIMATE': {
       if (typeof message.url !== 'string' || !message.url.trim() || message.url.length > 2048) {
         return { ok: false, code: 'INVALID_PAYLOAD', error: 'Field "url" must be a non-empty string.' };
       }
@@ -171,6 +177,37 @@ function validateContentCallablePayload(msgType, message, sender, isTrustedExten
     };
   }
 
+  if (
+    msgType === 'TF_GET_EMAIL_SETTINGS' ||
+    msgType === 'TF_ENABLE_EMAIL_CONSENT' ||
+    msgType === 'TF_EMAIL_MOVED_TO_SPAM' ||
+    msgType === 'TF_EMAIL_MOVED_TO_TRASH'
+  ) {
+    const senderUrl = typeof sender.url === 'string' ? sender.url : (sender.tab?.url || '');
+    if (!isTrustedExtensionPage && !senderUrl.startsWith('https://mail.google.com/')) {
+      return {
+        ok: false,
+        code: 'FORBIDDEN_SENDER',
+        error: `${msgType} is restricted to Gmail or trusted extension pages.`,
+      };
+    }
+    if (msgType === 'TF_EMAIL_MOVED_TO_SPAM' || msgType === 'TF_EMAIL_MOVED_TO_TRASH') {
+      return {
+        ok: true,
+        isTrustedExtensionPage,
+        sanitized: {
+          messageKey: typeof message.messageKey === 'string' ? message.messageKey.slice(0, 120) : '',
+          sender: typeof message.sender === 'string' ? message.sender.slice(0, 120) : 'unknown',
+          subject: typeof message.subject === 'string' ? message.subject.slice(0, 160) : '(No Subject)',
+          classification: typeof message.classification === 'string' ? message.classification.slice(0, 40) : 'UNVERIFIED',
+          actionStatus: typeof message.actionStatus === 'string' ? message.actionStatus.slice(0, 40) : 'completed',
+          risk_score: typeof message.risk_score === 'number' && Number.isFinite(message.risk_score) ? message.risk_score : 0,
+        },
+      };
+    }
+    return { ok: true, isTrustedExtensionPage, sanitized: {} };
+  }
+
   if (msgType === 'TF_SCAN_EMAIL') {
     const senderUrl = typeof sender.url === 'string' ? sender.url : (sender.tab?.url || '');
     if (!isTrustedExtensionPage && !senderUrl.startsWith('https://mail.google.com/')) {
@@ -194,13 +231,25 @@ function validateContentCallablePayload(msgType, message, sender, isTrustedExten
     ) {
       return { ok: false, code: 'INVALID_PAYLOAD', error: 'Field "links" must be an array of URL strings (<= 200 items).' };
     }
+    const senderMeta = isPlainObject(message.sender)
+      ? {
+          name: typeof message.sender.name === 'string' ? message.sender.name.slice(0, 160) : '',
+          email: typeof message.sender.email === 'string' ? message.sender.email.slice(0, 200) : '',
+        }
+      : null;
+    const scanScope = message.scanScope === 'inbox_preview' ? 'inbox_preview' : 'deep_body';
     return {
       ok: true,
       isTrustedExtensionPage,
       sanitized: {
+        messageKey: typeof message.messageKey === 'string' ? message.messageKey.slice(0, 120) : '',
+        sender: senderMeta,
         subject: (message.subject || '').slice(0, 1000),
+        snippet: typeof message.snippet === 'string' ? message.snippet.slice(0, 2000) : '',
         body: (message.body || '').slice(0, 50000),
         links: message.links || [],
+        scanScope,
+        includeExplanation: Boolean(message.includeExplanation),
       },
     };
   }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
@@ -12,7 +13,7 @@ import joblib
 import numpy as np
 
 from preprocessing.data_cleaning import normalize_url_offline
-from preprocessing.feature_engineering import extract_url_features
+from preprocessing.feature_engineering import extract_url_features, extract_url_features_v3
 from src.config import (
     BEST_MODEL_FILE,
     DEFAULT_RISK_THRESHOLDS,
@@ -27,9 +28,19 @@ _ARTIFACT_CACHE: Dict[str, Dict[str, Any]] = {}
 
 
 def resolve_active_models_dir(models_dir: Optional[Union[Path, str]] = None) -> Path:
-    """Resolve active models directory, preferring V2 when present unless explicitly overridden."""
+    """Resolve active models directory.
+
+    Keeps V2 (`url_v2_lr`) as the default and fallback. Experimental V3 (`url_v3_lr`)
+    is only selected when explicitly requested via `models_dir` or
+    `THREATFUSION_URL_MODEL_VERSION=v3`.
+    """
     if models_dir is not None:
         return Path(models_dir).resolve()
+    requested = os.environ.get("THREATFUSION_URL_MODEL_VERSION", "").strip().lower()
+    if requested == "v3":
+        v3_dir = MODELS_DIR / "v3"
+        if (v3_dir / "best_url_model_v3.pkl").exists():
+            return v3_dir.resolve()
     v2_dir = MODELS_DIR / "v2"
     if (v2_dir / "best_url_model_v2.pkl").exists():
         return v2_dir.resolve()
@@ -37,30 +48,38 @@ def resolve_active_models_dir(models_dir: Optional[Union[Path, str]] = None) -> 
 
 
 def load_artifacts(models_dir: Optional[Union[Path, str]] = None, force_reload: bool = False) -> Dict[str, Any]:
-    """Load persisted URL model (V2 or V1), feature extractor, feature list, and config."""
+    """Load persisted URL model (V2 default, optional V3 experimental, or V1 fallback)."""
     m_dir = resolve_active_models_dir(models_dir)
     cache_key = str(m_dir)
     if not force_reload and cache_key in _ARTIFACT_CACHE:
         return _ARTIFACT_CACHE[cache_key]
 
+    is_v3 = (m_dir / "best_url_model_v3.pkl").exists()
     is_v2 = (m_dir / "best_url_model_v2.pkl").exists()
-    file_map = (
-        {
+    if is_v3:
+        file_map = {
+            "model": "best_url_model_v3.pkl",
+            "extractor": "url_feature_extractor_v3.pkl",
+            "selected_features": "selected_features_v3.pkl",
+            "label_mapping": "label_mapping_v3.pkl",
+            "model_config": "model_config_v3.json",
+        }
+    elif is_v2:
+        file_map = {
             "model": "best_url_model_v2.pkl",
             "extractor": "url_feature_extractor_v2.pkl",
             "selected_features": "selected_features_v2.pkl",
             "label_mapping": "label_mapping_v2.pkl",
             "model_config": "model_config_v2.json",
         }
-        if is_v2
-        else {
+    else:
+        file_map = {
             "model": BEST_MODEL_FILE.name,
             "extractor": FEATURE_EXTRACTOR_FILE.name,
             "selected_features": SELECTED_FEATURES_FILE.name,
             "label_mapping": LABEL_MAPPING_FILE.name,
             "model_config": MODEL_CONFIG_FILE.name,
         }
-    )
 
     for fname in file_map.values():
         fpath = m_dir / fname
@@ -112,7 +131,11 @@ def _generate_reasons(prediction: str, feats: Dict[str, float]) -> List[str]:
         reasons.append("Internationalized punycode domain (xn--) detected")
     if feats.get("suspicious_keyword_count", 0) >= 1:
         reasons.append(f"Contains {int(feats['suspicious_keyword_count'])} suspicious phishing keyword(s)")
-    if feats.get("sensitive_brand_count", 0) >= 1:
+    if feats.get("brand_impersonation_hostname", 0) >= 1:
+        reasons.append("Brand keyword appears in non-brand hostname (possible impersonation)")
+    elif feats.get("brand_in_path", 0) >= 1:
+        reasons.append("Sensitive brand name appears in URL path")
+    elif feats.get("sensitive_brand_count", 0) >= 1:
         reasons.append("Contains sensitive brand name in URL string")
     if feats.get("has_suspicious_tld", 0) == 1:
         reasons.append("Uses a high-risk top-level domain")
@@ -178,7 +201,8 @@ def predict_url(
         prediction = "PHISHING" if p_val >= threshold else "BENIGN"
         risk_score = round(p_val * 100.0, 2)
         confidence = round(float(max(p_val, 1.0 - p_val)), 4)
-        feats = extract_url_features(norm_u)
+        is_v3_model = model_version.startswith("url_v3")
+        feats = extract_url_features_v3(norm_u) if is_v3_model else extract_url_features(norm_u)
         reasons = _generate_reasons(prediction, feats)
 
         outputs.append(

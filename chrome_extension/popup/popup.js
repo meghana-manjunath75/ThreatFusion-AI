@@ -1,3 +1,4 @@
+import { isProtectedFromManualBlock } from '../services/origin_safeguards.js';
 import { getBlockedEvents, getSettings, saveSettings } from '../services/storage_service.js';
 
 const themeToggle = document.getElementById('themeToggle');
@@ -12,10 +13,47 @@ const riskEl = document.getElementById('riskValue');
 const reasonsBox = document.getElementById('reasonsBox');
 const rescanBtn = document.getElementById('rescanBtn');
 const openDashboardBtn = document.getElementById('openDashboardBtn');
+const markNotLegitBtn = document.getElementById('markNotLegitBtn');
+const popupActionStatus = document.getElementById('popupActionStatus');
 const recentAlertsList = document.getElementById('recentAlertsList');
 
 let activeTab = null;
 let isRescanning = false;
+let markBlockArmed = false;
+let markBlockArmTimer = null;
+let armedTargetUrl = null;
+
+function disarmMarkNotLegitButton() {
+  markBlockArmed = false;
+  armedTargetUrl = null;
+  if (markBlockArmTimer) {
+    clearTimeout(markBlockArmTimer);
+    markBlockArmTimer = null;
+  }
+  if (markNotLegitBtn) {
+    markNotLegitBtn.classList.remove('btn-danger-armed');
+    if (!markNotLegitBtn.disabled) {
+      markNotLegitBtn.textContent = 'Mark as Not Legitimate';
+    }
+  }
+}
+
+function updateMarkNotLegitAvailability(targetUrl) {
+  if (!markNotLegitBtn) return;
+  const guard = isProtectedFromManualBlock(targetUrl || '');
+  if (guard.protected) {
+    disarmMarkNotLegitButton();
+    markNotLegitBtn.disabled = true;
+    markNotLegitBtn.textContent = 'Protected Official Site';
+    markNotLegitBtn.title = guard.reason || 'This official or loopback host is protected from accidental blocking.';
+  } else {
+    markNotLegitBtn.disabled = false;
+    if (!markBlockArmed) {
+      markNotLegitBtn.textContent = 'Mark as Not Legitimate';
+    }
+    markNotLegitBtn.title = 'Report & block this site before preview (requires 2-step confirmation)';
+  }
+}
 
 async function getActiveScannableTab() {
   let tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
@@ -167,7 +205,9 @@ async function init() {
   }
 
   activeTab = await getActiveScannableTab();
-  currentUrlEl.textContent = activeTab?.url || activeTab?.pendingUrl || 'No active URL';
+  const initialUrl = activeTab?.url || activeTab?.pendingUrl || '';
+  currentUrlEl.textContent = initialUrl || 'No active URL';
+  updateMarkNotLegitAvailability(initialUrl);
 
   chrome.runtime.sendMessage({ type: 'TF_GET_HEALTH' }, (resp) => {
     if (chrome.runtime.lastError || !resp?.ok) {
@@ -302,5 +342,68 @@ rescanBtn.addEventListener('click', async () => {
 openDashboardBtn.addEventListener('click', () => {
   chrome.tabs.create({ url: chrome.runtime.getURL('dashboard/dashboard.html') });
 });
+
+if (markNotLegitBtn) {
+  window.addEventListener('blur', disarmMarkNotLegitButton);
+  markNotLegitBtn.addEventListener('click', async () => {
+    const tab = (await getActiveScannableTab()) || activeTab;
+    const targetUrl = (tab?.url || tab?.pendingUrl || '').trim();
+    if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+      disarmMarkNotLegitButton();
+      if (popupActionStatus) popupActionStatus.textContent = 'Open an HTTP/HTTPS website to report it.';
+      return;
+    }
+
+    const guard = isProtectedFromManualBlock(targetUrl);
+    if (guard.protected) {
+      updateMarkNotLegitAvailability(targetUrl);
+      if (popupActionStatus) popupActionStatus.textContent = guard.reason;
+      return;
+    }
+
+    // Two-step confirmation to prevent accidental single-click blocking
+    if (!markBlockArmed || armedTargetUrl !== targetUrl) {
+      markBlockArmed = true;
+      armedTargetUrl = targetUrl;
+      markNotLegitBtn.textContent = `Confirm Block ${guard.hostname || 'Site'}?`;
+      markNotLegitBtn.classList.add('btn-danger-armed');
+      if (popupActionStatus) {
+        popupActionStatus.textContent = `Click again within 6s to block ${guard.hostname || targetUrl}.`;
+      }
+      if (markBlockArmTimer) clearTimeout(markBlockArmTimer);
+      markBlockArmTimer = setTimeout(() => {
+        disarmMarkNotLegitButton();
+        if (popupActionStatus && popupActionStatus.textContent.startsWith('Click again within')) {
+          popupActionStatus.textContent = 'Block confirmation cancelled.';
+        }
+      }, 6000);
+      return;
+    }
+
+    disarmMarkNotLegitButton();
+    markNotLegitBtn.disabled = true;
+    markNotLegitBtn.textContent = 'Blocking...';
+    if (popupActionStatus) popupActionStatus.textContent = '';
+    try {
+      const resp = await sendRuntimeMessage({
+        type: 'TF_MARK_NOT_LEGITIMATE',
+        url: targetUrl,
+        notes: 'Reported from ThreatFusion popup.',
+      });
+      if (resp?.ok) {
+        if (popupActionStatus) popupActionStatus.textContent = `Blocked ${resp.data?.domain || 'site'} & synced DNR.`;
+        if (resp.data?.warningUrl && tab?.id != null) {
+          chrome.tabs.update(tab.id, { url: resp.data.warningUrl });
+        }
+      } else {
+        if (popupActionStatus) popupActionStatus.textContent = resp?.error || 'Could not block this URL.';
+      }
+    } catch (err) {
+      if (popupActionStatus) popupActionStatus.textContent = err?.message || 'Action failed.';
+    } finally {
+      updateMarkNotLegitAvailability(targetUrl);
+    }
+  });
+}
 
 init();

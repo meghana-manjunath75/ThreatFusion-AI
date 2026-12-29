@@ -25,6 +25,7 @@ async function requestJson(path, options = {}) {
   const method = options.method || 'GET';
 
   const timeoutMs = options.timeoutMs || 12000;
+  const startedAt = Date.now();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -36,28 +37,51 @@ async function requestJson(path, options = {}) {
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
+      const elapsedMs = Date.now() - startedAt;
       const baseMsg = data.error || `Backend returned HTTP ${resp.status}`;
+      console.warn('[ThreatFusion API] Request failed', {
+        method,
+        endpoint: targetUrl,
+        status: resp.status,
+        elapsedMs,
+        error: baseMsg,
+      });
       const err = new Error(`${baseMsg} (${method} ${targetUrl})`);
       err.status = resp.status;
       err.code = resp.status === 404 ? 'HTTP_404' : `HTTP_${resp.status}`;
       err.endpoint = targetUrl;
       err.method = method;
+      err.elapsedMs = elapsedMs;
       throw err;
     }
     return data;
   } catch (err) {
+    const elapsedMs = Date.now() - startedAt;
     if (err?.name === 'AbortError') {
+      console.warn('[ThreatFusion API] Request timed out', {
+        method,
+        endpoint: targetUrl,
+        timeoutMs,
+        elapsedMs,
+      });
       const timeoutErr = new Error(`Backend request timed out after ${timeoutMs}ms (${method} ${targetUrl})`);
       timeoutErr.code = 'TIMEOUT';
       timeoutErr.endpoint = targetUrl;
       timeoutErr.method = method;
+      timeoutErr.elapsedMs = elapsedMs;
       throw timeoutErr;
     }
     if (!err?.status && (err?.name === 'TypeError' || /fetch|network/i.test(err?.message || ''))) {
+      console.warn('[ThreatFusion API] Backend unreachable', {
+        method,
+        endpoint: targetUrl,
+        elapsedMs,
+      });
       const offlineErr = new Error(`Backend server unreachable at ${baseUrl} (${method} ${targetUrl})`);
       offlineErr.code = 'OFFLINE';
       offlineErr.endpoint = targetUrl;
       offlineErr.method = method;
+      offlineErr.elapsedMs = elapsedMs;
       throw offlineErr;
     }
     throw err;
@@ -109,10 +133,15 @@ export async function explainUrlBackend(url) {
   });
 }
 
-export async function scanEmailBackend({ subject = '', body = '' }) {
+export async function scanEmailBackend({ subject = '', body = '', scanScope = null, timeoutMs = 18000 } = {}) {
+  const payload = { subject, body };
+  if (scanScope) {
+    payload.scan_scope = scanScope;
+  }
   return requestJson('/api/email/scan', {
     method: 'POST',
-    body: { subject, body },
+    body: payload,
+    timeoutMs,
   });
 }
 
@@ -130,10 +159,46 @@ export async function sendBrowserTelemetry({ url, category, action, prediction, 
   });
 }
 
-export async function reportFalsePositiveBackend({ url, notes = '', incident_id = 'EXTENSION-FP' }) {
+export async function reportFalsePositiveBackend({ url, notes = '', incident_id = 'EXTENSION-FP', risk_score = null }) {
   return requestJson('/api/extension/false-positive', {
     method: 'POST',
+    body: { url, notes, incident_id, risk_score },
+  });
+}
+
+export async function markNotLegitimateBackend({ url, notes = '', incident_id = 'EXTENSION-NOT-LEGIT' }) {
+  return requestJson('/api/extension/mark-not-legitimate', {
+    method: 'POST',
     body: { url, notes, incident_id },
+  });
+}
+
+export async function sendEmailTelemetry({
+  message_key = '',
+  sender = 'unknown',
+  subject = '(No Subject)',
+  classification = 'UNVERIFIED',
+  action = 'scanned',
+  action_status = 'completed',
+  risk_score = 0,
+  confidence = null,
+  indicators = [],
+  model_version = 'email_tfidf_lr_v1',
+}) {
+  return requestJson('/api/extension/email-telemetry', {
+    method: 'POST',
+    body: {
+      message_key,
+      sender,
+      subject,
+      classification,
+      action,
+      action_status,
+      risk_score,
+      confidence,
+      indicators,
+      model_version,
+    },
   });
 }
 
