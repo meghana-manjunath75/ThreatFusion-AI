@@ -27,6 +27,7 @@ from integration.storage.db import init_db, save_tested_sample
 from integration.threat_intelligence.auto_scanner import auto_bp, register_predictors
 from integration.threat_intelligence.incident_manager import intel_bp, process_scan_for_intelligence
 from integration.url_verification import register_url_verifier_predictor, verify_bp
+from integration.verification.registry_api import registry_bp
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _MODULE_ARTIFACTS: Dict[str, Dict[str, Any]] = {}
@@ -137,6 +138,7 @@ def create_unified_app() -> Flask:
     app.register_blueprint(monitoring_bp)
     app.register_blueprint(extension_bp)
     app.register_blueprint(verify_bp)
+    app.register_blueprint(registry_bp)
     init_socketio(app)
 
     app.config["THREATFUSION_MODULE_STATUS"] = module_status

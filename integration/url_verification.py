@@ -485,12 +485,54 @@ def verify_url_endpoint():
     custom_blocklist = payload.get("custom_blocklist") if isinstance(payload.get("custom_blocklist"), list) else []
     explicit_gov = payload.get("government_restricted") if isinstance(payload.get("government_restricted"), list) else []
     strict_mode = bool(payload.get("strict_mode", False))
+    country_code = str(payload.get("country_code") or "").strip().upper()
 
+    # Check explicit custom blocklist first, then persisted user-reported Not Legitimate blocks
     user_matched = find_domain_match(hostname, custom_blocklist)
+    db_user_block = None if user_matched else db.is_user_blocked_url(normalized_url, hostname)
+    if db_user_block:
+        user_matched = db_user_block.get("domain") or hostname
+
+    # Check explicit/JSON gov restrictions and SQLite approved government restrictions
     gov_domains = get_configured_government_restrictions(explicit_gov)
     gov_matched = None if user_matched else find_domain_match(hostname, gov_domains)
+    db_gov_match = None
+    if not user_matched and not gov_matched and country_code:
+        try:
+            from integration.verification.government_restrictions import check_government_restriction
+
+            db_gov_match = check_government_restriction(normalized_url, country_code)
+            if db_gov_match and not db_gov_match.get("conflict"):
+                gov_matched = db_gov_match.get("target") or hostname
+        except Exception:
+            db_gov_match = None
+
+    # Check persisted false-positive allowlist (only when not blocked by user or gov registry)
+    fp_allow = None
+    if not user_matched and not gov_matched:
+        fp_allow = db.is_false_positive_allowlisted(normalized_url, hostname)
 
     threat_intel = _lookup_threat_intelligence(normalized_url, hostname)
+
+    # Optional Google Safe Browsing v5 lookup when GOOGLE_SAFE_BROWSING_API_KEY is configured
+    gsb_hit = None
+    if not user_matched and not gov_matched and not fp_allow and os.environ.get("GOOGLE_SAFE_BROWSING_API_KEY", "").strip():
+        try:
+            from integration.verification.intel_providers import GoogleSafeBrowsingProvider
+
+            gsb = GoogleSafeBrowsingProvider()
+            if gsb.is_configured():
+                res = gsb.lookup(normalized_url)
+                if isinstance(res, dict) and res.get("matched"):
+                    gsb_hit = res
+                    threat_intel = {
+                        **threat_intel,
+                        "matched": True,
+                        "source": "google_safe_browsing_v5",
+                        "threat_types": res.get("threat_types", []),
+                    }
+        except Exception:
+            gsb_hit = None
 
     if user_matched or gov_matched:
         # Blocklist-only enforcement without ML scoring -> risk_score is None (UI displays NOT SCORED)
@@ -499,12 +541,39 @@ def verify_url_endpoint():
         risk_score: Optional[float] = None
         model_version = "policy_override_v1"
         reasons = [
-            f'Domain "{user_matched}" is explicitly listed in user-configured blocklist.'
+            f'Domain "{user_matched}" is explicitly blocked by user blocklist or Not Legitimate report.'
             if user_matched
             else f'Domain "{gov_matched}" is listed in configured government restriction registry.'
         ]
         lexical_signals = None
         adapted = None
+    elif fp_allow:
+        prediction = "BENIGN"
+        confidence = 1.0
+        risk_score = 0.0
+        model_version = "fp_allowlist_v1"
+        reasons = [
+            f'Domain "{fp_allow.get("domain") or hostname}" was verified as safe via analyst/user false-positive feedback.'
+        ]
+        lexical_signals = None
+        adapted = None
+    elif gsb_hit:
+        prediction = "PHISHING"
+        confidence = 0.95
+        risk_score = 95.0
+        model_version = "google_safe_browsing_v5"
+        reasons = [
+            f"Google Safe Browsing v5 flagged this URL ({', '.join(gsb_hit.get('threat_types') or ['THREAT'])})."
+        ]
+        lexical_signals = _extract_lexical_signals(normalized_url, hostname)
+        adapted = {
+            "module": "url",
+            "prediction": prediction,
+            "risk_score": risk_score,
+            "confidence": confidence,
+            "reasons": reasons,
+            "model_version": model_version,
+        }
     else:
         if _URL_PREDICTOR is None:
             return jsonify({"module": "url", "error": "URL classification model is unavailable."}), 503
@@ -524,18 +593,30 @@ def verify_url_endpoint():
         reasons = list(adapted.get("reasons") or [])
         lexical_signals = _extract_lexical_signals(normalized_url, hostname)
 
-    verdict = classify_six_state(
-        normalized_url=normalized_url,
-        prediction=prediction,
-        risk_score=risk_score,
-        confidence=confidence,
-        reasons=reasons,
-        threat_intel=threat_intel,
-        user_blocked_domain=user_matched,
-        gov_restricted_domain=gov_matched,
-        strict_mode=strict_mode,
-        lexical_signals=lexical_signals,
-    )
+    if fp_allow:
+        verdict = {
+            "classification": "SAFE",
+            "state": "SAFE",
+            "user_blocked": False,
+            "government_restricted": False,
+            "block_source": None,
+            "matched_domain": None,
+            "should_block": False,
+            "should_warn": False,
+        }
+    else:
+        verdict = classify_six_state(
+            normalized_url=normalized_url,
+            prediction=prediction,
+            risk_score=risk_score,
+            confidence=confidence,
+            reasons=reasons,
+            threat_intel=threat_intel,
+            user_blocked_domain=user_matched,
+            gov_restricted_domain=gov_matched,
+            strict_mode=strict_mode,
+            lexical_signals=lexical_signals,
+        )
 
     if adapted is not None:
         # Only escalate confirmed threats (MALICIOUS / GOVERNMENT_RESTRICTED) as Threat Intelligence incidents.
